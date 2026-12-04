@@ -23,7 +23,7 @@ def _ventas_horarias(desde, hasta):
     filas = []
     inicio = 0
     while True:
-        consulta = client.table("hecho_venta_resumen_fudo").select(
+        consulta = client.table("hecho_reporte_ventas_fudo").select(
             "fecha_venta,hora,total_venta,cantidad_operaciones"
         )
         if desde is not None:
@@ -67,7 +67,7 @@ def _costos_por_jornada(desde=None, hasta=None):
     resumen = {}
     inicio = 0
     while True:
-        consulta = client.table("vista_costos_por_jornada_comercial").select(
+        consulta = client.table("vista_costos_jornada_simple").select(
             "jornada_comercial,clasificacion_costo,costo_jornada_clp"
         ).not_.is_("jornada_comercial", "null")
         if desde is not None:
@@ -171,7 +171,7 @@ def render_rentabilidad() -> None:
         merma = desglose["Merma"] if desglose is not None else None
         costo_total = consumo + merma if desglose is not None else None
         filas_evento.append({
-            "Jornada": fecha.isoformat(),
+            "Jornada": fecha.strftime("%d/%m/%Y"),
             "Artistas": " / ".join(str(e.get("nombre_artista") or "Sin nombre") for e in grupo),
             "Ingresos ($ CLP)": _clp(ingreso) if ingreso is not None else "Sin datos",
             "Consumos ($ CLP)": _clp(consumo) if consumo is not None else "Sin datos",
