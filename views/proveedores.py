@@ -22,6 +22,7 @@ from data.proveedores import (
     modificar_proveedor,
     registrar_proveedor,
 )
+from ui.acciones import Accion, barra_acciones, panel_accion
 from ui.feedback import boton_reintentar, cargando, mostrar_error, mostrar_vacio
 from ui.layout import metric_grid, page_header, status_badge
 from ui.state import flash, render_flash
@@ -354,6 +355,30 @@ def render_proveedores() -> None:
 
     proveedores = sorted(proveedores, key=_orden)
 
+    acciones = [
+        Accion("registrar", "Registrar proveedor", ":material/add_circle:",
+               "Registrar proveedor", "El RUT es la clave del proveedor y no se modifica después."),
+    ]
+    if proveedores:
+        acciones += [
+            Accion("editar", "Editar proveedor", ":material/edit:",
+                   "Editar proveedor", "Selecciona un proveedor y actualiza sus datos."),
+            Accion("estado", "Activar / desactivar", ":material/toggle_on:",
+                   "Activar o desactivar proveedor",
+                   "Desactivar conserva el historial de inventario."),
+        ]
+    abierta = barra_acciones(
+        "prov", acciones, por_defecto=None if proveedores else "registrar"
+    )
+    if abierta is not None:
+        with panel_accion("prov", abierta):
+            if abierta.clave == "registrar":
+                _formulario_proveedor(None, usuario, editar=False)
+            elif abierta.clave == "editar":
+                _panel_edicion(proveedores, usuario)
+            else:
+                _panel_estado(proveedores, usuario)
+
     if proveedores:
         _metricas(proveedores)
 
@@ -403,24 +428,7 @@ def render_proveedores() -> None:
                 st.rerun()
     else:
         mostrar_vacio(
-            "Aún no hay proveedores registrados. Crea el primero con el "
-            "formulario de abajo; aparecerá en los movimientos de Inventario "
-            "cuando registres una entrada real."
+            "Aún no hay proveedores registrados. Crea el primero con «Registrar "
+            "proveedor»; aparecerá en los movimientos de Inventario cuando "
+            "registres una entrada real."
         )
-
-    st.markdown("---")
-    st.markdown("**Registrar proveedor**")
-    with st.expander(
-        "Datos del nuevo proveedor",
-        expanded=not proveedores,
-    ):
-        _formulario_proveedor(None, usuario, editar=False)
-
-    if proveedores:
-        st.markdown("**Editar proveedor**")
-        with st.expander("Selecciona un proveedor y actualiza sus datos", expanded=False):
-            _panel_edicion(proveedores, usuario)
-
-        st.markdown("**Activar o desactivar proveedor**")
-        with st.expander("Cambiar el estado del proveedor", expanded=False):
-            _panel_estado(proveedores, usuario)

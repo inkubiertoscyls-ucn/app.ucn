@@ -16,7 +16,14 @@ from core.exceptions import AuthorizationError
 from core.utils import formatear_rut
 from data.errors import ErrorDatos
 from data.permisos import ADMINISTRADOR
-from data.usuarios import activar_usuario, desactivar_usuario, listar_usuarios
+from data.usuarios import (
+    activar_usuario,
+    desactivar_usuario,
+    listar_solicitudes_pendientes,
+    listar_usuarios,
+    rechazar_solicitud,
+)
+from ui.acciones import Accion, barra_acciones, panel_accion
 from ui.feedback import boton_reintentar, cargando, mostrar_error, mostrar_vacio
 from ui.format import fmt_fecha, resolver_area
 from ui.layout import metric_grid, page_header, status_badge
@@ -120,8 +127,10 @@ def _tabla_usuarios(
     filas: List[Dict[str, Any]],
     *,
     actual_rut: str = "",
+    pendientes: Optional[set] = None,
 ) -> str:
     """Tabla HTML sin datos sensibles."""
+    pendientes = pendientes or set()
     cuerpo = []
     for fila in filas:
         rut = str(fila.get("rut_usuario") or "")
@@ -130,11 +139,12 @@ def _tabla_usuarios(
             nombre += ' <span class="ink-muted">(tú)</span>'
 
         activo = bool(fila.get("activo"))
-        estado = (
-            status_badge("Activo", "green")
-            if activo
-            else status_badge("Inactivo", "amber")
-        )
+        if activo:
+            estado = status_badge("Activo", "green")
+        elif rut in pendientes:
+            estado = status_badge("Pendiente", "amber")
+        else:
+            estado = status_badge("Inactivo", "muted")
         rol = escape(str(fila.get("rol") or "—"))
 
         cuerpo.append(
@@ -233,8 +243,6 @@ def _panel_estado(
     usuario: Dict[str, Any],
 ) -> None:
     """Panel para activar o desactivar una cuenta con confirmación."""
-    st.markdown("---")
-    st.markdown("**Activar o desactivar una cuenta**")
     st.caption(
         "El cambio solo modifica el estado de la cuenta. No elimina al usuario, "
         "su área ni los movimientos o registros asociados a su historial."
@@ -329,6 +337,110 @@ def _panel_estado(
         )
 
 
+def _rechazar(rut: str, nombre: str, usuario: Dict[str, Any]) -> None:
+    try:
+        with cargando(f"Rechazando la solicitud de {nombre}…"):
+            rechazar_solicitud(rut, usuario=usuario)
+    except (ErrorDatos, AuthorizationError) as exc:
+        mostrar_error(exc, prefijo="No se pudo rechazar la solicitud.")
+        return
+    except Exception:
+        st.error("No se pudo rechazar la solicitud. Intenta nuevamente.")
+        return
+    st.session_state.pop("usr_rechazar", None)
+    flash("success", f"Se rechazó la solicitud de {nombre}. La cuenta pendiente fue eliminada.")
+    st.rerun()
+
+
+def _solicitudes_pendientes(
+    pendientes: List[Dict[str, Any]],
+    usuario: Dict[str, Any],
+) -> None:
+    """Tabla de operarios nuevos con botones para aceptar o rechazar su ingreso."""
+    with st.container(key="ink-pendientes"):
+        st.markdown(
+            '<div class="ink-panel-head">'
+            '<div class="ink-panel-title">Solicitudes de ingreso pendientes '
+            f"· {len(pendientes)}</div>"
+            '<div class="ink-panel-desc">Operarios que se registraron desde el '
+            "inicio de sesión y esperan aprobación. Aceptar activa la cuenta; "
+            "rechazar elimina la solicitud (la persona puede volver a registrarse)."
+            "</div></div>",
+            unsafe_allow_html=True,
+        )
+
+        anchos = [2.2, 1.4, 1.4, 1.2, 2.2]
+        cabecera = st.columns(anchos, vertical_alignment="bottom")
+        for columna, titulo in zip(
+            cabecera, ["Operario", "RUT", "Área solicitada", "Solicitud", "Acción"]
+        ):
+            columna.markdown(
+                f'<div class="ink-pend-head">{titulo}</div>', unsafe_allow_html=True
+            )
+
+        por_rechazar = st.session_state.get("usr_rechazar")
+        for fila in pendientes:
+            rut = str(fila.get("rut_usuario") or "")
+            nombre = str(fila.get("nombre_usuario") or "Sin nombre")
+            st.markdown(
+                '<hr style="margin:0.35rem 0;border:none;'
+                'border-top:1px solid var(--ink-border-soft)">',
+                unsafe_allow_html=True,
+            )
+            c_nombre, c_rut, c_area, c_fecha, c_accion = st.columns(
+                anchos, vertical_alignment="center"
+            )
+            c_nombre.markdown(
+                f'<div class="ink-pend-cell"><strong>{escape(nombre)}</strong></div>',
+                unsafe_allow_html=True,
+            )
+            c_rut.markdown(
+                f'<div class="ink-pend-cell">{escape(formatear_rut(rut) if rut else "—")}</div>',
+                unsafe_allow_html=True,
+            )
+            c_area.markdown(
+                f'<div class="ink-pend-cell">{escape(_area_texto(fila.get("area_asignada")))}</div>',
+                unsafe_allow_html=True,
+            )
+            c_fecha.markdown(
+                f'<div class="ink-pend-cell">{escape(fmt_fecha(fila.get("fecha_creacion")))}</div>',
+                unsafe_allow_html=True,
+            )
+            with c_accion:
+                if por_rechazar == rut:
+                    st.markdown(
+                        f'<div class="ink-pend-cell"><small>¿Rechazar a {escape(nombre)}?</small></div>',
+                        unsafe_allow_html=True,
+                    )
+                    b_si, b_no = st.columns(2, gap="small")
+                    if b_si.button(
+                        "Sí, rechazar", key=f"usr_rechazo_ok_{rut}",
+                        type="primary", width="stretch",
+                    ):
+                        _rechazar(rut, nombre, usuario)
+                    if b_no.button(
+                        "Cancelar", key=f"usr_rechazo_no_{rut}",
+                        type="tertiary", width="stretch",
+                    ):
+                        st.session_state.pop("usr_rechazar", None)
+                        st.rerun()
+                else:
+                    b_ok, b_no = st.columns(2, gap="small")
+                    if b_ok.button(
+                        "Aceptar", key=f"usr_aceptar_{rut}",
+                        icon=":material/check:", type="primary", width="stretch",
+                    ):
+                        _ejecutar_cambio(
+                            activar=True, rut=rut, nombre=nombre, usuario=usuario
+                        )
+                    if b_no.button(
+                        "Rechazar", key=f"usr_rechazar_{rut}",
+                        icon=":material/close:", type="secondary", width="stretch",
+                    ):
+                        st.session_state["usr_rechazar"] = rut
+                        st.rerun()
+
+
 def render_usuarios() -> None:
     """Renderiza la administración de usuarios para un administrador."""
     usuario = st.session_state.get("user") or {}
@@ -344,7 +456,7 @@ def render_usuarios() -> None:
     )
     st.caption(
         "Los operarios se registran desde el inicio de sesión y quedan "
-        "inactivos hasta que un administrador active su cuenta."
+        "pendientes hasta que un administrador acepte su ingreso."
     )
 
     try:
@@ -363,6 +475,31 @@ def render_usuarios() -> None:
         return
 
     usuarios = sorted(usuarios, key=_orden)
+
+    try:
+        pendientes = listar_solicitudes_pendientes(usuario=usuario)
+    except (ErrorDatos, AuthorizationError) as exc:
+        pendientes = []
+        mostrar_error(exc, prefijo="No se pudieron cargar las solicitudes pendientes.")
+    ruts_pendientes = {str(fila.get("rut_usuario") or "") for fila in pendientes}
+
+    abierta = barra_acciones(
+        "usr",
+        [
+            Accion(
+                "estado", "Activar / desactivar cuenta", ":material/toggle_on:",
+                "Activar o desactivar una cuenta",
+                "No elimina al usuario ni su historial.",
+            ),
+        ],
+    )
+    if abierta is not None:
+        with panel_accion("usr", abierta):
+            _panel_estado(usuarios, usuario)
+
+    if pendientes:
+        _solicitudes_pendientes(pendientes, usuario)
+
     # Se dibuja fuera del try de datos: un fallo de renderizado no debe
     # presentarse como un error de conexión a Supabase.
     _metricas(usuarios)
@@ -421,8 +558,7 @@ def render_usuarios() -> None:
         _tabla_usuarios(
             filtradas,
             actual_rut=str(usuario.get("rut_usuario") or ""),
+            pendientes=ruts_pendientes,
         ),
         unsafe_allow_html=True,
     )
-
-    _panel_estado(usuarios, usuario)

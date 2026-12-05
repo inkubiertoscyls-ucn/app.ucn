@@ -705,6 +705,10 @@ def test_movimientos_importados_alimentan_stock_y_alertas(monkeypatch):
     )
     monkeypatch.setattr("data.alertas.historial", lambda **kwargs: [])
     monkeypatch.setattr(
+        "data.alertas.resumen_movimientos_por_producto_area",
+        lambda *, usuario=None: resumen,
+    )
+    monkeypatch.setattr(
         "data.alertas.listar_tipos_movimiento",
         lambda incluir_inactivos=False: list(TIPOS),
     )

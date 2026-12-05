@@ -11,7 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from ui.format import fmt_clp
-from ui.theme import BORDER_SOFT, MUTED, TEXT, WINE
+from ui.theme import AMBER, BORDER_SOFT, MUTED, MUTED_SOFT, RED, TEXT, WINE
 
 # Etiqueta compacta del eje de montos: $1,2M · $350K · $900 (coma decimal chilena).
 EJE_CLP = (
@@ -105,6 +105,93 @@ def grafico_barras(
         .properties(**propiedades)
         .configure_axis(labelColor=MUTED, titleColor=MUTED, labelFont="Inter", titleFont="Inter")
         .configure_title(font="Inter", subtitleFont="Inter")
+        .configure_view(strokeWidth=0)
+    )
+    st.altair_chart(grafico, width="stretch")
+
+
+# Colores por estado de stock, en el mismo orden en que se muestran.
+COLORES_ESTADO = {
+    "Sin stock": MUTED_SOFT,
+    "Crítico": RED,
+    "Bajo": AMBER,
+}
+
+
+def grafico_alertas(datos: pd.DataFrame, *, titulo: Optional[str] = None) -> None:
+    """Un solo gráfico con todos los productos en alerta.
+
+    Cada barra es el stock del producto como porcentaje de su mínimo, así
+    productos con unidades distintas comparten escala. Las líneas marcan el
+    umbral crítico (70%) y el mínimo (100%). Columnas esperadas: `etiqueta`,
+    `estado`, `pct_minimo`, `stock_txt`, `minimo_txt`, `area`.
+    """
+    import altair as alt
+
+    datos = datos.copy()
+    datos["_pct_barra"] = datos["pct_minimo"].clip(upper=100)
+    datos["_pct_txt"] = datos["pct_minimo"].map(
+        lambda v: f"{v:.0f}%".replace(".", ",")
+    )
+    estados = [e for e in COLORES_ESTADO if e in set(datos["estado"])]
+    cantidad = datos["etiqueta"].nunique()
+
+    eje_y = alt.Y(
+        "etiqueta:N", sort=None, title=None,
+        axis=alt.Axis(labelLimit=260, ticks=False, domain=False),
+    )
+    barras = alt.Chart(datos).mark_bar(cornerRadiusEnd=3, height={"band": 0.7}).encode(
+        x=alt.X(
+            "_pct_barra:Q",
+            title="Stock actual como % del mínimo",
+            scale=alt.Scale(domain=[0, 100], nice=False),
+            axis=alt.Axis(
+                values=[0, 25, 50, 70, 100],
+                labelExpr="datum.value + '%'",
+                grid=True, gridColor=BORDER_SOFT,
+            ),
+        ),
+        y=eje_y,
+        color=alt.Color(
+            "estado:N",
+            title="Estado",
+            scale=alt.Scale(
+                domain=estados, range=[COLORES_ESTADO[e] for e in estados]
+            ),
+            legend=alt.Legend(orient="top", direction="horizontal", title=None),
+        ),
+        tooltip=[
+            alt.Tooltip("producto:N", title="Producto"),
+            alt.Tooltip("area:N", title="Área"),
+            alt.Tooltip("estado:N", title="Estado"),
+            alt.Tooltip("stock_txt:N", title="Stock actual"),
+            alt.Tooltip("minimo_txt:N", title="Mínimo"),
+            alt.Tooltip("_pct_txt:N", title="% del mínimo"),
+        ],
+    )
+    # Marca visible para productos sin stock (barra de largo cero).
+    puntos = alt.Chart(datos).transform_filter(
+        alt.datum._pct_barra <= 0
+    ).mark_tick(thickness=3, size=14, color=MUTED).encode(
+        x=alt.X("_pct_barra:Q"), y=eje_y
+    )
+    umbrales = alt.Chart(
+        pd.DataFrame({"x": [70, 100], "texto": ["Crítico < 70%", "Mínimo"]})
+    ).mark_rule(strokeDash=[4, 3], color=MUTED).encode(x="x:Q")
+
+    propiedades = {"height": max(140, 26 * cantidad + 40)}
+    if titulo:
+        propiedades["title"] = alt.TitleParams(
+            text=titulo, anchor="start", fontSize=16, fontWeight=700,
+            color=TEXT, offset=12,
+        )
+
+    grafico = (
+        alt.layer(barras, puntos, umbrales)
+        .properties(**propiedades)
+        .configure_axis(labelColor=MUTED, titleColor=MUTED, labelFont="Inter", titleFont="Inter")
+        .configure_legend(labelColor=TEXT, labelFont="Inter")
+        .configure_title(font="Inter")
         .configure_view(strokeWidth=0)
     )
     st.altair_chart(grafico, width="stretch")

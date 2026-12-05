@@ -7,6 +7,16 @@ import streamlit as st
 
 from ui.imagenes import FONDO
 
+# Tokens de color para gráficos (mismos valores que las variables CSS).
+WINE = "#800020"
+AMBER = "#E58E19"
+RED = "#C6282D"
+GREEN = "#1E7F47"
+TEXT = "#111113"
+MUTED = "#6B6B70"
+MUTED_SOFT = "#9A9AA1"
+BORDER_SOFT = "#E7E7EA"
+
 CSS = """
 <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
@@ -941,6 +951,79 @@ CSS = """
             font-size: 1.55rem;
         }
     }
+
+    /* ---------------------------------------------------------------
+       Barra de acciones superior y panel de la acción abierta
+       --------------------------------------------------------------- */
+    [class*="st-key-ink-acciones-"] {
+        background: var(--ink-surface);
+        border: 1px solid var(--ink-border-soft);
+        border-radius: 12px;
+        padding: 0.6rem;
+        margin: 0.35rem 0 0.9rem 0;
+        box-shadow: 0 1px 2px rgba(17, 17, 19, 0.03);
+    }
+
+    [class*="st-key-ink-acciones-"] .stButton > button {
+        min-height: 2.9rem;
+        border-radius: 10px;
+    }
+
+    [class*="st-key-ink-acciones-"] .stButton > button[kind="secondary"] {
+        background: var(--ink-canvas);
+        border-color: var(--ink-border-soft);
+    }
+
+    [class*="st-key-ink-acciones-"] .stButton > button[kind="secondary"]:hover {
+        background: var(--ink-wine-soft);
+        border-color: var(--ink-wine);
+        color: var(--ink-wine);
+    }
+
+    [class*="st-key-ink-panel-"] {
+        background: var(--ink-surface);
+        border-left: 4px solid var(--ink-wine) !important;
+        border-radius: 12px !important;
+        box-shadow: 0 6px 18px rgba(17, 17, 19, 0.06);
+        margin-bottom: 1.1rem;
+    }
+
+    [class*="st-key-ink-panel-"] [data-testid="stForm"] {
+        border: none;
+        padding: 0;
+        box-shadow: none;
+    }
+
+    .ink-panel-head { padding: 0.1rem 0 0.2rem 0; }
+    .ink-panel-title {
+        font-size: 1.02rem;
+        font-weight: 700;
+        color: var(--ink-text);
+    }
+    .ink-panel-desc {
+        font-size: 0.84rem;
+        color: var(--ink-muted);
+        margin-top: 0.15rem;
+    }
+
+    /* Tabla de solicitudes pendientes con acciones por fila. */
+    [class*="st-key-ink-pendientes"] {
+        background: var(--ink-surface);
+        border: 1px solid var(--ink-border-soft);
+        border-top: 3px solid var(--ink-amber);
+        border-radius: 12px;
+        padding: 0.85rem 1rem;
+        margin-bottom: 1.1rem;
+    }
+    .ink-pend-head {
+        font-size: 0.74rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--ink-muted);
+    }
+    .ink-pend-cell { font-size: 0.9rem; color: var(--ink-text); }
+    .ink-pend-cell small { color: var(--ink-muted); }
 
     @media (max-width: 900px) {
         .block-container {

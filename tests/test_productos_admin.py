@@ -366,6 +366,21 @@ class TestInterfazProductos:
         app = _app_productos(monkeypatch, [PRODUCTO, PRODUCTO_INACTIVO], ADMIN)
 
         assert not app.exception
+        etiquetas = [boton.label for boton in app.button]
+        for accion in (
+            "Registrar producto",
+            "Importar desde Excel",
+            "Editar producto",
+            "Activar / desactivar",
+        ):
+            assert accion in etiquetas
+        # Los formularios se abren desde la barra de acciones superior.
+        assert not any(
+            campo.label == "Nombre del producto" for campo in app.text_input
+        )
+        app.button(key="prod_btn_registrar").click().run()
+
+        assert not app.exception
         contenido = "\n".join(str(item.value) for item in app.markdown)
         assert "Tomate" in contenido
         assert "Harina" in contenido

@@ -404,6 +404,15 @@ class TestInterfazProveedores:
         )
 
         assert not app.exception
+        etiquetas = [boton.label for boton in app.button]
+        for accion in ("Registrar proveedor", "Editar proveedor", "Activar / desactivar"):
+            assert accion in etiquetas
+        assert not any(
+            campo.label == "RUT del proveedor" for campo in app.text_input
+        )
+        app.button(key="prov_btn_registrar").click().run()
+
+        assert not app.exception
         contenido = "\n".join(str(item.value) for item in app.markdown)
         assert "Distribuidora Central" in contenido
         assert "Bebidas del Sur" in contenido

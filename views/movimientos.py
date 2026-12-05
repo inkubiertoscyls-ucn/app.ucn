@@ -134,139 +134,165 @@ def _render_registro(
 
     area_fija = area_visible(user.get("area_asignada"))
 
-    if es_admin:
-        area_elegida = st.selectbox(
-            "Área del movimiento",
-            areas,
-            index=None,
-            placeholder="Selecciona un área para continuar",
-            format_func=lambda area: str(area.get("nombre_area") or "Sin nombre"),
-            key="mov_area",
-        )
-        if area_elegida is None:
-            st.info(
-                "Selecciona el área del movimiento. El administrador debe "
-                "indicar en qué área se registra cada entrada, salida, merma o ajuste."
-            )
-            return
-        id_area = int(area_elegida.get("id_area"))
-        nombre_area = str(area_elegida.get("nombre_area") or "Sin área")
-    else:
-        id_area = area_id(area_fija, areas)
-        nombre_area = area_fija or "Área no asignada"
+    try:
+        proveedores = listar_proveedores()
+    except ErrorDatos as exc:
+        proveedores = []
+        mostrar_error(exc, prefijo="No se pudieron consultar los proveedores.")
+
+    with st.container(border=True, key="ink-panel-mov-registro"):
         st.markdown(
-            '<div class="ink-data-note">'
-            f"Registrarás el movimiento en tu área asignada: "
-            f"<strong>{escape(nombre_area)}</strong>. "
-            "No es posible elegir otra área."
+            '<div class="ink-panel-head">'
+            '<div class="ink-panel-title">Registrar movimiento manual</div>'
+            '<div class="ink-panel-desc">Completa todos los datos del movimiento '
+            "y revisa el stock resultante antes de registrar.</div>"
             "</div>",
             unsafe_allow_html=True,
         )
 
-    tipo_elegido = st.selectbox(
-        "Tipo de movimiento",
-        tipos,
-        format_func=lambda tipo: str(tipo.get("tipo_movimiento") or "Sin tipo"),
-        key="mov_tipo",
-    )
-    id_tipo = int(tipo_elegido.get("id_tipo_movimiento"))
-    nombre_tipo = str(tipo_elegido.get("tipo_movimiento") or "Movimiento")
-    try:
-        factor = int(tipo_elegido.get("factor_stock"))
-    except (TypeError, ValueError):
-        factor = 0
+        # ── Fila 1: dónde, qué y cuál producto ─────────────────────────────
+        col_area, col_tipo, col_producto = st.columns([1.1, 1.1, 1.8], gap="medium")
+        with col_area:
+            if es_admin:
+                area_elegida = st.selectbox(
+                    "Área del movimiento",
+                    areas,
+                    index=None,
+                    placeholder="Selecciona un área",
+                    format_func=lambda area: str(area.get("nombre_area") or "Sin nombre"),
+                    key="mov_area",
+                )
+                if area_elegida is None:
+                    id_area = None
+                    nombre_area = ""
+                else:
+                    id_area = int(area_elegida.get("id_area"))
+                    nombre_area = str(area_elegida.get("nombre_area") or "Sin área")
+            else:
+                id_area = area_id(area_fija, areas)
+                nombre_area = area_fija or "Área no asignada"
+                st.selectbox(
+                    "Área del movimiento",
+                    [nombre_area],
+                    disabled=True,
+                    key="mov_area_fija",
+                    help="Registras siempre en tu área asignada.",
+                )
+        with col_tipo:
+            tipo_elegido = st.selectbox(
+                "Tipo de movimiento",
+                tipos,
+                format_func=lambda tipo: str(tipo.get("tipo_movimiento") or "Sin tipo"),
+                key="mov_tipo",
+            )
+        with col_producto:
+            producto = st.selectbox(
+                "Producto",
+                productos,
+                format_func=_nombre_producto,
+                key="mov_producto",
+            )
 
-    producto = st.selectbox(
-        "Producto",
-        productos,
-        format_func=_nombre_producto,
-        key="mov_producto",
-    )
-    id_producto = int(producto.get("id_producto"))
-    unidad = str(producto.get("unidad_medida") or "").strip()
-
-    col_cantidad, col_costo = st.columns(2)
-    with col_cantidad:
-        cantidad = st.number_input(
-            "Cantidad",
-            min_value=0,
-            step=1,
-            value=0,
-            format="%d",
-            key="mov_cantidad",
-            help="La cantidad debe ser un entero mayor que cero.",
-        )
-    with col_costo:
-        costo_unitario = st.number_input(
-            "Costo unitario (CLP)",
-            min_value=0.0,
-            step=100.0,
-            format="%.2f",
-            value=_costo_inicial(producto),
-            key=f"mov_costo_{id_producto}",
-            help=(
-                "Costo por unidad. Se inicia con el costo base del producto y "
-                "queda guardado en el movimiento."
-            ),
-        )
-    col_fecha, col_hora = st.columns(2)
-    with col_fecha:
-        fecha_movimiento = st.date_input(
-            "Fecha real del movimiento", value=hoy_chile(),
-            format="DD/MM/YYYY", key="mov_fecha_real",
-        )
-    with col_hora:
-        hora_movimiento = st.time_input(
-            "Hora real del movimiento", value=ahora_chile().time().replace(second=0, microsecond=0),
-            step=60, key="mov_hora_real",
-        )
-    st.caption("Fecha y hora sugeridas: puedes modificarlas. La jornada comercial comienza a las 06:00 y se calcula automáticamente.")
-    try:
-        proveedores = listar_proveedores()
-    except ErrorDatos as exc:
-        mostrar_error(exc, prefijo="No se pudieron consultar los proveedores.")
-        return
-    proveedor = st.selectbox(
-        "Proveedor (opcional)", [None] + proveedores,
-        format_func=lambda p: "Sin proveedor" if p is None else str(p.get("nombre_proveedor") or p.get("rut_proveedor") or ""),
-        key="mov_proveedor",
-    )
-
-    clasificacion = nombre_tipo.strip().casefold()
-    if clasificacion == "salida":
-        st.caption("Costo: consumo de insumos. Se asigna a la fecha del movimiento; no se atribuye automáticamente a un artista. La hora de registro no determina la jornada comercial.")
-    elif clasificacion == "merma":
-        st.info("La merma se registra como pérdida de inventario y se incluye en el costo operativo de la jornada correspondiente. Se muestra separada del consumo para analizar desperdicios, sin atribuirla automáticamente a un artista.")
-    elif clasificacion.startswith("ajuste"):
-        st.caption("El ajuste corrige existencias; no se considera automáticamente un gasto de jornada.")
-    elif clasificacion == "entrada":
-        st.caption("La entrada aumenta el inventario; su valor no se contabiliza automáticamente como gasto de jornada.")
-
-    observacion = st.text_area(
-        "Observaciones",
-        placeholder="Opcional: motivo, proveedor, evento o detalle del ajuste.",
-        key="mov_observacion",
-    )
-
-    with cargando("Calculando stock del área…"):
+        id_tipo = int(tipo_elegido.get("id_tipo_movimiento"))
+        nombre_tipo = str(tipo_elegido.get("tipo_movimiento") or "Movimiento")
         try:
-            stock = stock_actual(id_producto, id_area, usuario=user)
-        except (ErrorDatos, AuthorizationError) as exc:
-            mostrar_error(exc, prefijo="No se pudo consultar el stock del área.")
-            return
+            factor = int(tipo_elegido.get("factor_stock"))
+        except (TypeError, ValueError):
+            factor = 0
+        id_producto = int(producto.get("id_producto"))
+        unidad = str(producto.get("unidad_medida") or "").strip()
 
-    _preview_stock(stock, int(cantidad), factor, unidad, nombre_area)
+        # ── Fila 2: cantidades y proveedor ─────────────────────────────────
+        col_cantidad, col_costo, col_proveedor = st.columns([1, 1, 2], gap="medium")
+        with col_cantidad:
+            cantidad = st.number_input(
+                f"Cantidad{f' ({unidad})' if unidad else ''}",
+                min_value=0,
+                step=1,
+                value=0,
+                format="%d",
+                key="mov_cantidad",
+                help="La cantidad debe ser un entero mayor que cero.",
+            )
+        with col_costo:
+            costo_unitario = st.number_input(
+                "Costo unitario (CLP)",
+                min_value=0.0,
+                step=100.0,
+                format="%.2f",
+                value=_costo_inicial(producto),
+                key=f"mov_costo_{id_producto}",
+                help=(
+                    "Costo por unidad. Se inicia con el costo base del producto y "
+                    "queda guardado en el movimiento."
+                ),
+            )
+        with col_proveedor:
+            proveedor = st.selectbox(
+                "Proveedor (opcional)", [None] + proveedores,
+                format_func=lambda p: "Sin proveedor" if p is None else str(p.get("nombre_proveedor") or p.get("rut_proveedor") or ""),
+                key="mov_proveedor",
+            )
 
-    rut = formatear_rut(user.get("rut_usuario")) if user.get("rut_usuario") else ""
-    nombre_usuario = str(user.get("nombre_usuario") or "Usuario").strip()
-    st.caption(f"Responsable: {nombre_usuario} · {rut or 'sin RUT'}")
+        # ── Fila 3: fecha, hora y observaciones ────────────────────────────
+        col_fecha, col_hora, col_obs = st.columns([1, 1, 2], gap="medium")
+        with col_fecha:
+            fecha_movimiento = st.date_input(
+                "Fecha real del movimiento", value=hoy_chile(),
+                format="DD/MM/YYYY", key="mov_fecha_real",
+            )
+        with col_hora:
+            hora_movimiento = st.time_input(
+                "Hora real del movimiento", value=ahora_chile().time().replace(second=0, microsecond=0),
+                step=60, key="mov_hora_real",
+            )
+        with col_obs:
+            observacion = st.text_area(
+                "Observaciones",
+                placeholder="Opcional: motivo, proveedor, evento o detalle del ajuste.",
+                key="mov_observacion",
+                height=68,
+            )
+        st.caption("Fecha y hora sugeridas: puedes modificarlas. La jornada comercial comienza a las 06:00 y se calcula automáticamente.")
 
-    if st.button(
-        f"Registrar {nombre_tipo.lower()}",
-        key="mov_registrar",
-        type="primary",
-        width="stretch",
-    ):
+        clasificacion = nombre_tipo.strip().casefold()
+        if clasificacion == "salida":
+            st.caption("Costo: consumo de insumos. Se asigna a la fecha del movimiento; no se atribuye automáticamente a un artista. La hora de registro no determina la jornada comercial.")
+        elif clasificacion == "merma":
+            st.info("La merma se registra como pérdida de inventario y se incluye en el costo operativo de la jornada correspondiente. Se muestra separada del consumo para analizar desperdicios, sin atribuirla automáticamente a un artista.")
+        elif clasificacion.startswith("ajuste"):
+            st.caption("El ajuste corrige existencias; no se considera automáticamente un gasto de jornada.")
+        elif clasificacion == "entrada":
+            st.caption("La entrada aumenta el inventario; su valor no se contabiliza automáticamente como gasto de jornada.")
+
+        # ── Resumen y registro ─────────────────────────────────────────────
+        if id_area is None:
+            st.info(
+                "Selecciona el área del movimiento para ver el stock resultante "
+                "y habilitar el registro."
+            )
+        else:
+            with cargando("Calculando stock del área…"):
+                try:
+                    stock = stock_actual(id_producto, id_area, usuario=user)
+                except (ErrorDatos, AuthorizationError) as exc:
+                    mostrar_error(exc, prefijo="No se pudo consultar el stock del área.")
+                    return
+            _preview_stock(stock, int(cantidad), factor, unidad, nombre_area)
+
+        rut = formatear_rut(user.get("rut_usuario")) if user.get("rut_usuario") else ""
+        nombre_usuario = str(user.get("nombre_usuario") or "Usuario").strip()
+        st.caption(f"Responsable: {nombre_usuario} · {rut or 'sin RUT'}")
+
+        registrar = st.button(
+            f"Registrar {nombre_tipo.lower()}",
+            key="mov_registrar",
+            type="primary",
+            width="stretch",
+            disabled=id_area is None,
+        )
+
+    if registrar and id_area is not None:
         try:
             with st.spinner("Registrando movimiento…"):
                 resultado = registrar_movimiento(

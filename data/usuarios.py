@@ -92,3 +92,38 @@ def desactivar_usuario(
     administrador activo se rechazan también en la capa de servicio.
     """
     return _cambiar_estado(rut, False, usuario)
+
+
+@cache_datos(ttl=60)
+def _pendientes() -> List[Dict]:
+    try:
+        usuarios = UsuariosService().solicitudes_pendientes()
+    except Exception as exc:
+        raise como_error(exc) from exc
+    return [_sanitizar(usuario) for usuario in usuarios]
+
+
+def listar_solicitudes_pendientes(
+    *,
+    usuario: Optional[Dict[str, Any]] = None,
+) -> List[Dict]:
+    """Operarios nuevos que esperan aceptación. Exclusivo de administradores."""
+    exigir_admin(usuario)
+    return _pendientes()
+
+
+def rechazar_solicitud(
+    rut: str,
+    *,
+    usuario: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """Rechaza (elimina) una solicitud de ingreso pendiente sin historial."""
+    actual = exigir_admin(usuario)
+    try:
+        resultado = UsuariosService().rechazar_solicitud(
+            rut, autorizado_por=actual.get("rut_usuario")
+        )
+    except Exception as exc:
+        raise como_error(exc) from exc
+    limpiar_cache()
+    return resultado

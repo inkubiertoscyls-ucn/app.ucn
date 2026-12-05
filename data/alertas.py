@@ -10,8 +10,16 @@ from core.tiempo import hoy_chile
 from datetime import date
 from typing import Any, Dict, List, Optional
 
+from core.stock import clasificar_stock
 from data.catalogos import listar_areas, listar_tipos_movimiento
-from data.inventario import historial, inventario_visible
+from data.inventario import (
+    historial,
+    inventario_visible,
+    resumen_movimientos_por_producto_area,
+)
+
+ESTADOS_ALERTA = ("Sin stock", "Crítico", "Bajo")
+SIN_AREA = "Sin área"
 
 
 def _normalizar(texto: Any) -> str:
@@ -114,6 +122,63 @@ def _recuperados(
     return recuperados
 
 
+def _alertas_por_area(
+    filas: List[Dict[str, Any]],
+    snapshot: Dict[Any, Dict[str, Any]],
+    areas: Dict[int, str],
+) -> List[Dict[str, Any]]:
+    """Estado de cada producto dentro de cada área donde tiene movimientos.
+
+    Usa el stock del área contra el mínimo del producto, igual que la vista de
+    un operario de esa área. Un producto sin movimientos queda en "Sin área".
+    Solo devuelve filas en estado de alerta.
+    """
+    visibles = {fila.get("id_producto"): fila for fila in filas}
+    con_area = set()
+    resultado: List[Dict[str, Any]] = []
+
+    for llave, datos in snapshot.items():
+        try:
+            id_producto, id_area = int(llave[0]), int(llave[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        fila = visibles.get(id_producto)
+        if fila is None:
+            continue
+        con_area.add(id_producto)
+        try:
+            stock = round(float(datos.get("stock") or 0), 4)
+        except (TypeError, ValueError):
+            stock = 0.0
+        minimo = fila.get("stock_minimo")
+        estado = clasificar_stock(stock, minimo if minimo is not None else 0)
+        if estado in ESTADOS_ALERTA:
+            resultado.append(
+                {**fila, "stock_actual": stock, "estado": estado,
+                 "area": areas.get(id_area, SIN_AREA)}
+            )
+
+    for id_producto, fila in visibles.items():
+        if id_producto not in con_area and fila.get("estado") in ESTADOS_ALERTA:
+            resultado.append({**fila, "area": SIN_AREA})
+
+    return resultado
+
+
+def _areas_por_producto(
+    snapshot: Dict[Any, Dict[str, Any]],
+    areas: Dict[int, str],
+) -> Dict[int, List[str]]:
+    por_producto: Dict[int, set] = {}
+    for llave in snapshot:
+        try:
+            id_producto, id_area = int(llave[0]), int(llave[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        por_producto.setdefault(id_producto, set()).add(areas.get(id_area, SIN_AREA))
+    return {clave: sorted(valor) for clave, valor in por_producto.items()}
+
+
 def resumen_alertas(
     *,
     usuario: Optional[Dict[str, Any]] = None,
@@ -143,6 +208,17 @@ def resumen_alertas(
 
     recuperados = _recuperados(filas, movimientos, tipos, areas)
 
+    snapshot = resumen_movimientos_por_producto_area(usuario=usuario) if filas else {}
+    areas_producto = _areas_por_producto(snapshot, areas)
+    alertas = [
+        {
+            **fila,
+            "areas": areas_producto.get(_id_int(fila.get("id_producto"))) or [SIN_AREA],
+        }
+        for fila in filas
+        if fila.get("estado") in ESTADOS_ALERTA
+    ]
+
     return {
         "fecha": dia,
         "total_productos": len(filas),
@@ -150,6 +226,9 @@ def resumen_alertas(
         "criticos": criticos,
         "bajos": bajos,
         "recuperados": recuperados,
+        "alertas": alertas,
+        "alertas_por_area": _alertas_por_area(filas, snapshot, areas),
+        "areas": sorted(set(areas.values())),
         "conteos": {
             "sin_stock": len(sin_stock),
             "criticos": len(criticos),

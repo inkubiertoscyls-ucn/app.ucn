@@ -216,6 +216,54 @@ class UsuariosService:
             return usuario
         return self.repo.deactivate("rut_usuario", rut_norm)
 
+    def solicitudes_pendientes(self) -> List[Dict]:
+        """Operarios inactivos que nunca han registrado actividad.
+
+        Son las cuentas creadas desde el registro público que esperan que un
+        administrador acepte o rechace su ingreso. Una cuenta desactivada que
+        ya tiene historial no es una solicitud pendiente.
+        """
+        candidatos = [
+            usuario
+            for usuario in self.repo.get_by_rol("Operario")
+            if not usuario.get("activo", False)
+        ]
+        if not candidatos:
+            return []
+        con_historial = self.repo.ruts_con_historial(
+            [str(usuario.get("rut_usuario")) for usuario in candidatos]
+        )
+        return [
+            usuario
+            for usuario in candidatos
+            if str(usuario.get("rut_usuario")) not in con_historial
+        ]
+
+    def rechazar_solicitud(self, rut: str, autorizado_por: str = None) -> bool:
+        """Rechaza una solicitud de ingreso eliminando la cuenta pendiente.
+
+        Solo procede con operarios inactivos sin ningún historial, de modo que
+        nunca se borran registros de inventario ni ventas. La persona puede
+        volver a registrarse si fue un error.
+        """
+        self._exigir_autorizador(autorizado_por)
+        rut_norm = normalizar_rut(rut)
+        usuario = self.consultar_usuario(rut_norm)
+        if not usuario:
+            raise NotFoundError("Usuario no encontrado")
+        self._administrador_autorizado(autorizado_por)
+
+        if usuario.get("rol") != "Operario" or usuario.get("activo", False):
+            raise ValidationError(
+                "Solo se pueden rechazar solicitudes de operarios pendientes de activación."
+            )
+        if self.repo.ruts_con_historial([rut_norm]):
+            raise ValidationError(
+                "La cuenta ya tiene movimientos o ventas registradas; "
+                "no es una solicitud pendiente. Mantenla desactivada."
+            )
+        return self.repo.delete("rut_usuario", rut_norm)
+
     @staticmethod
     def _exigir_autorizador(rut: Optional[str]) -> None:
         """Rechaza cambios de cuentas que no indiquen qué administrador los autoriza."""

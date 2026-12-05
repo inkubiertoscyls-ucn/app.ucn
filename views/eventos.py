@@ -18,13 +18,13 @@ from core.exceptions import AuthorizationError
 from core.tiempo import hoy_chile
 from data.errors import ESQUEMA, ErrorDatos
 from data.eventos import (
-    actividad_eventos_admin,
     cambiar_estado_evento,
     listar_eventos_admin,
     modificar_evento,
     registrar_evento,
 )
 from data.permisos import ADMINISTRADOR
+from ui.acciones import Accion, barra_acciones, panel_accion
 from ui.feedback import boton_reintentar, cargando, mostrar_error, mostrar_vacio
 from ui.format import fmt_clp, fmt_fecha
 from ui.layout import metric_grid, page_header, status_badge
@@ -214,24 +214,6 @@ def filtrar_artistas(
     ]
 
 
-def _rango_actividad(
-    actividad: Dict[int, Dict[str, str]], id_evento: Any
-) -> str:
-    try:
-        identificador = int(id_evento)
-    except (TypeError, ValueError):
-        return "—"
-
-    registro = actividad.get(identificador) or {}
-    primera = registro.get("primera")
-    ultima = registro.get("ultima")
-    if not primera and not ultima:
-        return "Sin actividad vinculada"
-    if primera and ultima and primera != ultima:
-        return f"{fmt_fecha(primera)} – {fmt_fecha(ultima)}"
-    return fmt_fecha(primera or ultima)
-
-
 def _metricas(eventos: List[Dict[str, Any]]) -> None:
     total = len(eventos)
     activos = sum(1 for fila in eventos if fila.get("activo"))
@@ -268,10 +250,7 @@ def _metricas(eventos: List[Dict[str, Any]]) -> None:
     )
 
 
-def _tabla_eventos(
-    eventos: List[Dict[str, Any]],
-    actividad: Dict[int, Dict[str, str]],
-) -> str:
+def _tabla_eventos(eventos: List[Dict[str, Any]]) -> str:
     cuerpo = []
     for fila in eventos:
         activo = bool(fila.get("activo"))
@@ -290,7 +269,6 @@ def _tabla_eventos(
             f"<td>{escape(_artista(fila))}</td>"
             f"<td>{escape(_tipo(fila))}</td>"
             f'<td class="is-num">{escape(costo_texto)}</td>'
-            f'<td class="is-date">{escape(_rango_actividad(actividad, fila.get("id_evento")))}</td>'
             f"<td>{estado}</td>"
             "</tr>"
         )
@@ -301,7 +279,7 @@ def _tabla_eventos(
         "<thead><tr>"
         "<th>Fecha</th><th>Evento</th><th>Artista</th><th>Tipo</th>"
         "<th class='is-num'>Costo artista</th>"
-        "<th>Actividad vinculada</th><th>Estado</th>"
+        "<th>Estado</th>"
         "</tr></thead>"
         f'<tbody>{"".join(cuerpo)}</tbody>'
         "</table>"
@@ -652,8 +630,7 @@ def render_eventos() -> None:
     st.caption(
         "Cada evento es una presentación de un artista en el local: registra su "
         "fecha para calcular la rentabilidad del artista con las ventas de ese "
-        "día (ver Rentabilidad). La actividad vinculada se deriva de ventas y "
-        "movimientos que ya tienen el evento asignado."
+        "día (ver Rentabilidad)."
     )
 
     try:
@@ -664,25 +641,35 @@ def render_eventos() -> None:
         boton_reintentar("eventos")
         return
 
-    actividad: Dict[int, Dict[str, str]] = {}
-    actividad_disponible = True
-    try:
-        with cargando("Cargando actividad vinculada…"):
-            actividad = actividad_eventos_admin(usuario=usuario)
-    except (ErrorDatos, AuthorizationError):
-        actividad_disponible = False
-
     eventos = sorted(eventos, key=_orden)
     artistas = agrupar_artistas(eventos)
 
     pestana_eventos, pestana_artistas = st.tabs(["Eventos", "Artistas"])
 
     with pestana_eventos:
-        if not actividad_disponible:
-            st.caption(
-                "Las fechas de actividad vinculada no están disponibles en este "
-                "momento. El resto del catálogo sigue operativo."
-            )
+        acciones = [
+            Accion("registrar", "Registrar evento", ":material/add_circle:",
+                   "Registrar evento", "El artista se guarda dentro del evento."),
+        ]
+        if eventos:
+            acciones += [
+                Accion("editar", "Editar evento", ":material/edit:",
+                       "Editar evento", "Selecciona un evento y actualiza sus datos."),
+                Accion("estado", "Activar / desactivar", ":material/toggle_on:",
+                       "Activar o desactivar evento",
+                       "Un evento inactivo conserva su nombre en el historial de ventas."),
+            ]
+        abierta = barra_acciones(
+            "eve", acciones, por_defecto=None if eventos else "registrar"
+        )
+        if abierta is not None:
+            with panel_accion("eve", abierta):
+                if abierta.clave == "registrar":
+                    _formulario_evento(None, eventos, usuario, editar=False)
+                elif abierta.clave == "editar":
+                    _panel_edicion(eventos, usuario)
+                else:
+                    _panel_estado(eventos, usuario)
 
         if eventos:
             _metricas(eventos)
@@ -722,7 +709,7 @@ def render_eventos() -> None:
 
             if filtrados:
                 st.markdown(
-                    _tabla_eventos(filtrados, actividad),
+                    _tabla_eventos(filtrados),
                     unsafe_allow_html=True,
                 )
             else:
@@ -736,28 +723,9 @@ def render_eventos() -> None:
                     st.rerun()
         else:
             mostrar_vacio(
-                "Aún no hay eventos registrados. Crea el primero con el "
-                "formulario de abajo; el artista se guarda dentro del evento."
+                "Aún no hay eventos registrados. Crea el primero con «Registrar "
+                "evento»; el artista se guarda dentro del evento."
             )
-
-        st.markdown("---")
-        st.markdown("**Registrar evento**")
-        with st.expander(
-            "Datos del nuevo evento",
-            expanded=not eventos,
-        ):
-            _formulario_evento(None, eventos, usuario, editar=False)
-
-        if eventos:
-            st.markdown("**Editar evento**")
-            with st.expander(
-                "Selecciona un evento y actualiza sus datos", expanded=False
-            ):
-                _panel_edicion(eventos, usuario)
-
-            st.markdown("**Activar o desactivar evento**")
-            with st.expander("Cambiar el estado del evento", expanded=False):
-                _panel_estado(eventos, usuario)
 
     with pestana_artistas:
         _vista_artistas(eventos, artistas)

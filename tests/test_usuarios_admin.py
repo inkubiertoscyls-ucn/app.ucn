@@ -15,6 +15,7 @@ from core.exceptions import (
     AuthorizationError,
     NotFoundError,
     SupabaseConnectionError,
+    ValidationError,
 )
 from core.utils import normalizar_rut
 from data.errors import CONEXION, ErrorDatos
@@ -68,6 +69,15 @@ class FakeRepo:
         self.updates = []
         self.deactivations = []
         self.creados = []
+        self.historial = set()
+        self.eliminados = []
+
+    def ruts_con_historial(self, ruts):
+        return {rut for rut in ruts if normalizar_rut(rut) in self.historial}
+
+    def delete(self, id_column, id_value):
+        self.eliminados.append(id_value)
+        return self.usuarios.pop(id_value, None) is not None
 
     def get_by_rut(self, rut):
         fila = self.usuarios.get(normalizar_rut(rut))
@@ -406,8 +416,13 @@ class TestFiltrosYTabla:
         assert "$argon2" not in html
 
 
-def _app_usuarios(monkeypatch, filas, usuario):
+def _app_usuarios(monkeypatch, filas, usuario, pendientes=None):
     monkeypatch.setattr(vista_usuarios, "listar_usuarios", lambda usuario=None: filas)
+    monkeypatch.setattr(
+        vista_usuarios,
+        "listar_solicitudes_pendientes",
+        lambda usuario=None: pendientes or [],
+    )
     app = AppTest.from_file(
         str(Path(__file__).resolve().parents[1] / "app.py"),
         default_timeout=30,
@@ -502,6 +517,7 @@ class TestInterfaz:
         monkeypatch.setattr(vista_usuarios, "activar_usuario", falso_activar)
         app = _app_usuarios(monkeypatch, [OPERARIO], ADMIN)
 
+        app.button(key="usr_btn_estado").click().run()
         app.checkbox(
             key=f"usr_confirmar_activar_{OPERARIO['rut_usuario']}"
         ).check().run()
@@ -513,6 +529,7 @@ class TestInterfaz:
 
     def test_no_ofrece_desactivar_la_propia_cuenta(self, monkeypatch):
         app = _app_usuarios(monkeypatch, [ADMIN, OPERARIO_ACTIVO], ADMIN)
+        app.button(key="usr_btn_estado").click().run()
 
         assert not app.exception
         assert any(
@@ -522,3 +539,83 @@ class TestInterfaz:
         assert not any(
             boton.label == "Desactivar cuenta" for boton in app.button
         )
+
+
+class TestSolicitudesPendientes:
+    def test_pendientes_son_operarios_inactivos_sin_historial(self):
+        desactivado = {**OPERARIO_ACTIVO, "rut_usuario": "44444444-4", "activo": False}
+        servicio = _servicio([ADMIN, OPERARIO, OPERARIO_ACTIVO, desactivado])
+        servicio.repo.historial.add(normalizar_rut("44444444-4"))
+
+        pendientes = servicio.solicitudes_pendientes()
+
+        assert [fila["rut_usuario"] for fila in pendientes] == [OPERARIO["rut_usuario"]]
+
+    def test_rechazar_elimina_la_solicitud(self):
+        servicio = _servicio([ADMIN, OPERARIO])
+
+        assert servicio.rechazar_solicitud(
+            OPERARIO["rut_usuario"], autorizado_por=ADMIN["rut_usuario"]
+        )
+        assert servicio.repo.get_by_rut(OPERARIO["rut_usuario"]) is None
+
+    def test_no_rechaza_cuentas_activas_ni_con_historial(self):
+        servicio = _servicio([ADMIN, OPERARIO, OPERARIO_ACTIVO])
+        servicio.repo.historial.add(normalizar_rut(OPERARIO["rut_usuario"]))
+
+        with pytest.raises(ValidationError):
+            servicio.rechazar_solicitud(
+                OPERARIO_ACTIVO["rut_usuario"], autorizado_por=ADMIN["rut_usuario"]
+            )
+        with pytest.raises(ValidationError):
+            servicio.rechazar_solicitud(
+                OPERARIO["rut_usuario"], autorizado_por=ADMIN["rut_usuario"]
+            )
+        assert servicio.repo.eliminados == []
+
+    def test_rechazar_exige_administrador(self):
+        servicio = _servicio([ADMIN, OPERARIO, OPERARIO_ACTIVO])
+
+        with pytest.raises(AuthorizationError):
+            servicio.rechazar_solicitud(
+                OPERARIO["rut_usuario"],
+                autorizado_por=OPERARIO_ACTIVO["rut_usuario"],
+            )
+
+    def test_interfaz_acepta_solicitud(self, monkeypatch):
+        llamadas = []
+        monkeypatch.setattr(
+            vista_usuarios,
+            "activar_usuario",
+            lambda rut, *, usuario=None: llamadas.append(rut) or {"activo": True},
+        )
+        app = _app_usuarios(monkeypatch, [ADMIN, OPERARIO], ADMIN, pendientes=[OPERARIO])
+
+        contenido = "\n".join(str(item.value) for item in app.markdown)
+        assert "Solicitudes de ingreso pendientes" in contenido
+        assert "Pendiente" in contenido
+        app.button(key=f"usr_aceptar_{OPERARIO['rut_usuario']}").click().run()
+
+        assert llamadas == [OPERARIO["rut_usuario"]]
+
+    def test_interfaz_rechazo_pide_confirmacion(self, monkeypatch):
+        llamadas = []
+        monkeypatch.setattr(
+            vista_usuarios,
+            "rechazar_solicitud",
+            lambda rut, *, usuario=None: llamadas.append(rut) or True,
+        )
+        app = _app_usuarios(monkeypatch, [ADMIN, OPERARIO], ADMIN, pendientes=[OPERARIO])
+        rut = OPERARIO["rut_usuario"]
+
+        app.button(key=f"usr_rechazar_{rut}").click().run()
+        assert llamadas == []
+        app.button(key=f"usr_rechazo_ok_{rut}").click().run()
+
+        assert llamadas == [rut]
+
+    def test_sin_pendientes_no_muestra_tabla(self, monkeypatch):
+        app = _app_usuarios(monkeypatch, [ADMIN, OPERARIO_ACTIVO], ADMIN)
+
+        contenido = "\n".join(str(item.value) for item in app.markdown)
+        assert "Solicitudes de ingreso pendientes" not in contenido

@@ -38,6 +38,31 @@ class UsuariosRepository(BaseRepository):
         )
         return response.data or []
     
+    def ruts_con_historial(self, ruts: List[str]) -> set:
+        """RUTs (de la lista) que ya registraron movimientos o importaron ventas.
+
+        Una cuenta con historial no se puede eliminar: sus registros la
+        referencian. Se usa para distinguir solicitudes de ingreso pendientes
+        de cuentas desactivadas.
+        """
+        if not ruts:
+            return set()
+        con_historial = set()
+        for tabla, columna in (
+            ("hecho_inventario", "rut_usuario"),
+            ("hecho_venta_fudo", "importado_por"),
+        ):
+            response = (
+                self.client.table(tabla)
+                .select(columna)
+                .in_(columna, list(ruts))
+                .execute()
+            )
+            con_historial.update(
+                str(fila.get(columna)) for fila in (response.data or [])
+            )
+        return con_historial
+
     def es_activo(self, rut: str) -> bool:
         """Check if user is active."""
         usuario = self.get_by_rut(rut)

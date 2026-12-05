@@ -30,7 +30,6 @@ from views import eventos as vista_eventos
 from views.eventos import (
     _duplicados,
     _metricas,
-    _rango_actividad,
     _tabla_eventos,
     agrupar_artistas,
     filtrar_eventos,
@@ -476,27 +475,13 @@ class TestVistaEventos:
         assert por_nombre["Sin artista"]["eventos"] == 1
         assert grupos[-1]["artista"] == "Sin artista"
 
-    def test_rango_actividad(self):
-        actividad = {
-            1: {"primera": "2026-01-10", "ultima": "2026-01-12"},
-            2: {"primera": "2026-01-10", "ultima": "2026-01-10"},
-        }
-
-        assert _rango_actividad(actividad, 1) == "10/01/2026 – 12/01/2026"
-        assert _rango_actividad(actividad, 2) == "10/01/2026"
-        assert _rango_actividad(actividad, 3) == "Sin actividad vinculada"
-
-    def test_tabla_muestra_evento_artista_y_actividad(self):
-        html = _tabla_eventos(
-            [EVENTO, EVENTO_INACTIVO],
-            {1: {"primera": "2026-01-10", "ultima": "2026-01-12"}},
-        )
+    def test_tabla_muestra_evento_y_artista_sin_actividad(self):
+        html = _tabla_eventos([EVENTO, EVENTO_INACTIVO])
 
         assert "Noche de jazz" in html
         assert "Trío Azul" in html
         assert "Festival de verano" in html
-        assert "10/01/2026 – 12/01/2026" in html
-        assert "Sin actividad vinculada" in html
+        assert "Actividad vinculada" not in html
         assert "Inactivo" in html
 
     def test_metricas_no_pasa_argumentos_no_soportados(self, monkeypatch):
@@ -521,11 +506,6 @@ def _app_eventos(monkeypatch, filas, usuario, actividad=None):
         "listar_eventos_admin",
         lambda usuario=None: filas,
     )
-    monkeypatch.setattr(
-        vista_eventos,
-        "actividad_eventos_admin",
-        lambda usuario=None: actividad or {},
-    )
     app = AppTest.from_file(
         str(Path(__file__).resolve().parents[1] / "app.py"),
         default_timeout=30,
@@ -547,12 +527,21 @@ class TestInterfazEventos:
         )
 
         assert not app.exception
+        etiquetas = [boton.label for boton in app.button]
+        for accion in ("Registrar evento", "Editar evento", "Activar / desactivar"):
+            assert accion in etiquetas
+        assert not any(
+            campo.label == "Nombre del evento" for campo in app.text_input
+        )
+        app.button(key="eve_btn_registrar").click().run()
+
+        assert not app.exception
         contenido = "\n".join(str(item.value) for item in app.markdown)
         assert "Noche de jazz" in contenido
         assert "Festival de verano" in contenido
         assert "Trío Azul" in contenido
         assert "Artistas" in contenido
-        assert "10/01/2026 – 12/01/2026" in contenido
+        assert "Actividad vinculada" not in contenido
         assert "ink-metrics--4" in contenido
         assert "Registrar evento" in contenido
         assert any(

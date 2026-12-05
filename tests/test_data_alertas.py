@@ -1,7 +1,7 @@
 """Pruebas de las alertas de stock y de la definición D4-A."""
 from datetime import date
 
-from data.alertas import _recuperados, resumen_alertas
+from data.alertas import _alertas_por_area, _recuperados, resumen_alertas
 
 FILAS = [
     {
@@ -119,6 +119,10 @@ def test_resumen_agrupa_estados_y_recuperados(monkeypatch):
         "data.alertas.inventario_visible",
         lambda *, usuario=None: FILAS,
     )
+    monkeypatch.setattr(
+        "data.alertas.resumen_movimientos_por_producto_area",
+        lambda *, usuario=None: {(2, 1): {"stock": 4}, (3, 2): {"stock": 8}},
+    )
     movimientos = [_movimiento(1, 5, 1)]
     monkeypatch.setattr(
         "data.alertas.historial",
@@ -148,6 +152,21 @@ def test_resumen_agrupa_estados_y_recuperados(monkeypatch):
     assert len(resumen["criticos"]) == 1
     assert len(resumen["bajos"]) == 1
     assert resumen["fecha"] == date(2026, 11, 3)
+    areas = {f["nombre"]: f["areas"] for f in resumen["alertas"]}
+    assert areas == {"Harina": ["Barra"], "Aceite": ["Cocina"], "Sal": ["Sin área"]}
+
+
+def test_alertas_por_area_usa_stock_del_area():
+    # Harina: 14 kg en total (Disponible), pero solo 3 kg en Cocina (Crítico).
+    filas = [{**FILAS[1], "stock_actual": 14, "estado": "Disponible"}, FILAS[3]]
+    snapshot = {(2, 1): {"stock": 11}, (2, 2): {"stock": 3}}
+
+    resultado = _alertas_por_area(filas, snapshot, AREAS)
+
+    por_area = {(f["nombre"], f["area"]): f for f in resultado}
+    assert set(por_area) == {("Harina", "Cocina"), ("Sal", "Sin área")}
+    assert por_area[("Harina", "Cocina")]["estado"] == "Crítico"
+    assert por_area[("Harina", "Cocina")]["stock_actual"] == 3
 
 
 def test_resumen_sin_productos(monkeypatch):

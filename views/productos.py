@@ -26,6 +26,7 @@ from data.productos import (
     modificar_producto,
     registrar_producto,
 )
+from ui.acciones import Accion, barra_acciones, panel_accion
 from ui.feedback import boton_reintentar, cargando, mostrar_error, mostrar_vacio
 from ui.format import fmt_cantidad, fmt_clp
 from ui.layout import metric_grid, page_header, status_badge
@@ -498,73 +499,71 @@ def _plantilla_productos(existentes: List[Dict[str, Any]]) -> bytes:
     return salida.getvalue()
 
 def _importar_productos_excel(usuario: Dict[str, Any], existentes: List[Dict[str, Any]]) -> None:
-    st.markdown("**Importar productos desde Excel**")
-    with st.expander("Carga masiva de productos", expanded=False):
-        st.caption("Crea productos nuevos, sin modificar los existentes ni generar stock. Revisa la vista previa antes de confirmar.")
-        st.download_button("Descargar plantilla de productos", _plantilla_productos(existentes), "plantilla_productos.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        archivo = st.file_uploader("Archivo Excel de productos", type=["xlsx"], key="prod_importar_excel")
-        if archivo is None:
-            return
-        try:
-            libro = load_workbook(BytesIO(archivo.getvalue()), read_only=True, data_only=True)
-            hoja = libro["Productos"] if "Productos" in libro.sheetnames else libro.active
-            encabezados = [str(c.value or "").strip().casefold() for c in next(hoja.iter_rows(min_row=1, max_row=1))]
-            esperados = ["nombre del producto", "categoría", "unidad de medida", "costo base (clp)", "stock mínimo", "stock máximo"]
-            if encabezados[:6] != esperados:
-                st.error("Las columnas no coinciden con la plantilla. Descarga la plantilla actual.")
-                libro.close()
-                return
-            nombres = {_normalizar(f.get("nombre_producto")) for f in existentes}
-            nuevos = set()
-            registros = []
-            errores = []
-            for numero, celdas in enumerate(hoja.iter_rows(min_row=2, values_only=True), start=2):
-                valores = list(celdas[:6])
-                if not any(v is not None and str(v).strip() for v in valores):
-                    continue
-                nombre = str(valores[0] or "").strip()
-                categoria = str(valores[1] or "").strip()
-                unidad = str(valores[2] or "").strip()
-                try:
-                    if len(nombre) < 2 or len(nombre) > 150:
-                        raise ValueError("Nombre inválido")
-                    if not unidad or len(unidad) > 50 or len(categoria) > 100:
-                        raise ValueError("Categoría o unidad inválida")
-                    if _normalizar(nombre) in nombres or _normalizar(nombre) in nuevos:
-                        raise ValueError("Producto duplicado en catálogo o archivo")
-                    numeros = [float(v) if v is not None and str(v).strip() else 0.0 for v in valores[3:6]]
-                    if any(not __import__("math").isfinite(v) or v < 0 for v in numeros):
-                        raise ValueError("Costos y stock deben ser números no negativos")
-                    if numeros[2] and numeros[2] < numeros[1]:
-                        raise ValueError("Stock máximo menor que el mínimo")
-                    nuevos.add(_normalizar(nombre))
-                    registros.append({"nombre_producto": nombre, "categoria": categoria, "unidad_medida": unidad, "costo_base": numeros[0], "stock_minimo": numeros[1], "stock_maximo": numeros[2]})
-                except (ValueError, TypeError) as exc:
-                    errores.append(f"Fila {numero}: {exc}")
+    st.caption("Descarga la plantilla, complétala y súbela. Revisa la vista previa antes de confirmar.")
+    st.download_button("Descargar plantilla de productos", _plantilla_productos(existentes), "plantilla_productos.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    archivo = st.file_uploader("Archivo Excel de productos", type=["xlsx"], key="prod_importar_excel")
+    if archivo is None:
+        return
+    try:
+        libro = load_workbook(BytesIO(archivo.getvalue()), read_only=True, data_only=True)
+        hoja = libro["Productos"] if "Productos" in libro.sheetnames else libro.active
+        encabezados = [str(c.value or "").strip().casefold() for c in next(hoja.iter_rows(min_row=1, max_row=1))]
+        esperados = ["nombre del producto", "categoría", "unidad de medida", "costo base (clp)", "stock mínimo", "stock máximo"]
+        if encabezados[:6] != esperados:
+            st.error("Las columnas no coinciden con la plantilla. Descarga la plantilla actual.")
             libro.close()
-        except Exception:
-            st.error("No se pudo leer el archivo Excel. Comprueba que sea un archivo .xlsx válido.")
             return
-        st.write(f"Productos listos: **{len(registros)}** · Errores: **{len(errores)}**")
-        if errores:
-            st.error("Corrige los errores antes de importar: " + "; ".join(errores[:15]))
-            return
-        if not registros:
-            st.info("No hay productos nuevos para importar.")
-            return
-        st.dataframe(registros, use_container_width=True, hide_index=True)
-        confirmar = st.checkbox("Confirmo que revisé los productos y quiero crearlos.", key="prod_importar_confirmar")
-        if st.button("Confirmar importación de productos", type="primary", disabled=not confirmar, key="prod_importar_guardar"):
-            creados = 0
+        nombres = {_normalizar(f.get("nombre_producto")) for f in existentes}
+        nuevos = set()
+        registros = []
+        errores = []
+        for numero, celdas in enumerate(hoja.iter_rows(min_row=2, values_only=True), start=2):
+            valores = list(celdas[:6])
+            if not any(v is not None and str(v).strip() for v in valores):
+                continue
+            nombre = str(valores[0] or "").strip()
+            categoria = str(valores[1] or "").strip()
+            unidad = str(valores[2] or "").strip()
             try:
-                for datos in registros:
-                    registrar_producto(datos, usuario=usuario)
-                    creados += 1
-            except Exception:
-                st.error(f"Se crearon {creados} productos antes de encontrar un error. Revisa el catálogo antes de reintentar; no se duplicarán productos existentes.")
-                return
-            flash("success", f"Se importaron {creados} productos correctamente.")
-            st.rerun()
+                if len(nombre) < 2 or len(nombre) > 150:
+                    raise ValueError("Nombre inválido")
+                if not unidad or len(unidad) > 50 or len(categoria) > 100:
+                    raise ValueError("Categoría o unidad inválida")
+                if _normalizar(nombre) in nombres or _normalizar(nombre) in nuevos:
+                    raise ValueError("Producto duplicado en catálogo o archivo")
+                numeros = [float(v) if v is not None and str(v).strip() else 0.0 for v in valores[3:6]]
+                if any(not __import__("math").isfinite(v) or v < 0 for v in numeros):
+                    raise ValueError("Costos y stock deben ser números no negativos")
+                if numeros[2] and numeros[2] < numeros[1]:
+                    raise ValueError("Stock máximo menor que el mínimo")
+                nuevos.add(_normalizar(nombre))
+                registros.append({"nombre_producto": nombre, "categoria": categoria, "unidad_medida": unidad, "costo_base": numeros[0], "stock_minimo": numeros[1], "stock_maximo": numeros[2]})
+            except (ValueError, TypeError) as exc:
+                errores.append(f"Fila {numero}: {exc}")
+        libro.close()
+    except Exception:
+        st.error("No se pudo leer el archivo Excel. Comprueba que sea un archivo .xlsx válido.")
+        return
+    st.write(f"Productos listos: **{len(registros)}** · Errores: **{len(errores)}**")
+    if errores:
+        st.error("Corrige los errores antes de importar: " + "; ".join(errores[:15]))
+        return
+    if not registros:
+        st.info("No hay productos nuevos para importar.")
+        return
+    st.dataframe(registros, use_container_width=True, hide_index=True)
+    confirmar = st.checkbox("Confirmo que revisé los productos y quiero crearlos.", key="prod_importar_confirmar")
+    if st.button("Confirmar importación de productos", type="primary", disabled=not confirmar, key="prod_importar_guardar"):
+        creados = 0
+        try:
+            for datos in registros:
+                registrar_producto(datos, usuario=usuario)
+                creados += 1
+        except Exception:
+            st.error(f"Se crearon {creados} productos antes de encontrar un error. Revisa el catálogo antes de reintentar; no se duplicarán productos existentes.")
+            return
+        flash("success", f"Se importaron {creados} productos correctamente.")
+        st.rerun()
 
 
 def render_productos() -> None:
@@ -594,6 +593,35 @@ def render_productos() -> None:
         return
 
     productos = sorted(productos, key=_orden)
+
+    acciones = [
+        Accion("registrar", "Registrar producto", ":material/add_circle:",
+               "Registrar producto", "El stock inicia en 0 hasta que registres un movimiento."),
+        Accion("importar", "Importar desde Excel", ":material/upload_file:",
+               "Importar productos desde Excel",
+               "Crea productos nuevos en lote, sin modificar los existentes ni generar stock."),
+    ]
+    if productos:
+        acciones += [
+            Accion("editar", "Editar producto", ":material/edit:",
+                   "Editar producto", "Selecciona un producto y actualiza sus datos."),
+            Accion("estado", "Activar / desactivar", ":material/toggle_on:",
+                   "Activar o desactivar producto",
+                   "No elimina el producto ni su historial de movimientos."),
+        ]
+    abierta = barra_acciones(
+        "prod", acciones, por_defecto=None if productos else "registrar"
+    )
+    if abierta is not None:
+        with panel_accion("prod", abierta):
+            if abierta.clave == "registrar":
+                _formulario_producto(None, usuario, editar=False)
+            elif abierta.clave == "importar":
+                _importar_productos_excel(usuario, productos)
+            elif abierta.clave == "editar":
+                _panel_edicion(productos, usuario)
+            else:
+                _panel_estado(productos, usuario)
 
     if productos:
         _metricas(productos)
@@ -644,25 +672,7 @@ def render_productos() -> None:
                 st.rerun()
     else:
         mostrar_vacio(
-            "Aún no hay productos registrados. Crea el primero con el formulario "
-            "de abajo; aparecerá en Inventario con stock 0 hasta que registres "
-            "un movimiento real."
+            "Aún no hay productos registrados. Crea el primero con «Registrar "
+            "producto» o impórtalos desde Excel; aparecerán en Inventario con "
+            "stock 0 hasta que registres un movimiento real."
         )
-
-    st.markdown("---")
-    _importar_productos_excel(usuario, productos)
-    st.markdown("**Registrar producto**")
-    with st.expander(
-        "Datos del nuevo producto",
-        expanded=not productos,
-    ):
-        _formulario_producto(None, usuario, editar=False)
-
-    if productos:
-        st.markdown("**Editar producto**")
-        with st.expander("Selecciona un producto y actualiza sus datos", expanded=False):
-            _panel_edicion(productos, usuario)
-
-        st.markdown("**Activar o desactivar producto**")
-        with st.expander("Cambiar el estado del producto", expanded=False):
-            _panel_estado(productos, usuario)
