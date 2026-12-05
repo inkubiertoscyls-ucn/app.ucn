@@ -1025,6 +1025,82 @@ CSS = """
     .ink-pend-cell { font-size: 0.9rem; color: var(--ink-text); }
     .ink-pend-cell small { color: var(--ink-muted); }
 
+    /* ---------------------------------------------------------------
+       Inicio del operario: bienvenida y fichas de productos a atender
+       --------------------------------------------------------------- */
+    .ink-bienvenida {
+        background: linear-gradient(135deg, var(--ink-wine) 0%, var(--ink-wine-dark) 100%);
+        color: #FFFFFF;
+        border-radius: 14px;
+        padding: 1.6rem 1.8rem;
+        margin: 0.25rem 0 1.4rem 0;
+        box-shadow: 0 8px 22px rgba(128, 0, 32, 0.18);
+    }
+    .ink-bienvenida-saludo { font-size: 1.7rem; font-weight: 800; line-height: 1.2; }
+    .ink-bienvenida-fecha { font-size: 1.02rem; margin-top: 0.35rem; opacity: 0.92; }
+    .ink-bienvenida-area {
+        display: inline-block;
+        margin-top: 0.75rem;
+        padding: 0.2rem 0.65rem;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.16);
+        font-size: 0.8rem;
+        font-weight: 600;
+    }
+
+    .ink-fichas {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        gap: 0.9rem;
+        margin: 0.4rem 0 1rem 0;
+    }
+    .ink-ficha {
+        background: var(--ink-surface);
+        border: 1px solid var(--ink-border-soft);
+        border-top: 4px solid var(--ink-border);
+        border-radius: 12px;
+        padding: 0.9rem 1rem 1rem 1rem;
+        box-shadow: 0 1px 2px rgba(17, 17, 19, 0.03);
+        min-width: 0;
+    }
+    .ink-ficha--red { border-top-color: var(--ink-red); }
+    .ink-ficha--amber { border-top-color: var(--ink-amber); }
+    .ink-ficha--muted { border-top-color: var(--ink-muted-soft); }
+    .ink-ficha-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 0.5rem;
+    }
+    .ink-ficha-nombre {
+        font-weight: 700;
+        color: var(--ink-text);
+        font-size: 0.95rem;
+        overflow-wrap: anywhere;
+    }
+    .ink-ficha-pct {
+        font-size: 2rem;
+        font-weight: 800;
+        color: var(--ink-text);
+        margin-top: 0.5rem;
+        line-height: 1;
+    }
+    .ink-ficha--red .ink-ficha-pct { color: var(--ink-red); }
+    .ink-ficha--amber .ink-ficha-pct { color: var(--ink-amber); }
+    .ink-ficha--muted .ink-ficha-pct { color: var(--ink-muted); }
+    .ink-ficha-label { font-size: 0.78rem; color: var(--ink-muted); margin-top: 0.2rem; }
+    .ink-ficha-barra {
+        height: 6px;
+        background: var(--ink-border-soft);
+        border-radius: 999px;
+        margin: 0.65rem 0 0.55rem 0;
+        overflow: hidden;
+    }
+    .ink-ficha-barra span { display: block; height: 100%; border-radius: 999px; background: var(--ink-muted-soft); }
+    .ink-ficha--red .ink-ficha-barra span { background: var(--ink-red); }
+    .ink-ficha--amber .ink-ficha-barra span { background: var(--ink-amber); }
+    .ink-ficha-detalle { font-size: 0.8rem; color: var(--ink-muted); }
+
     @media (max-width: 900px) {
         .block-container {
             padding: 1rem 1rem 2rem 1rem;

@@ -10,6 +10,7 @@ from data.errors import ErrorDatos
 from data.permisos import ADMINISTRADOR
 from ui.feedback import mostrar_error
 from ui.format import fmt_cantidad, fmt_clp
+from ui.graficos import etiqueta_dia, grafico_ingresos_jornada
 from ui.layout import metric_grid, page_header
 
 def _clp(valor: Any) -> str:
@@ -88,6 +89,79 @@ def _costos_por_jornada(desde=None, hasta=None):
     return resumen
 
 
+PERIODOS = {
+    "7 días": 7,
+    "30 días": 30,
+    "90 días": 90,
+    "Este mes": None,
+    "Personalizado": None,
+    "Todo": None,
+}
+
+
+def _filtros_periodo(hoy):
+    """Barra de filtros del período, arriba del gráfico.
+
+    Devuelve (desde, hasta, todo). Si el rango personalizado es inválido
+    devuelve (None, None, False) tras mostrar el aviso.
+    """
+    defecto = "Todo" if st.session_state.get("rent_todo") else "90 días"
+    with st.container(key="ink-acciones-rent"):
+        c_periodo, c_desde, c_hasta = st.columns([2.6, 1, 1], vertical_alignment="bottom")
+        with c_periodo:
+            periodo = st.segmented_control(
+                "Período del gráfico",
+                list(PERIODOS),
+                default=defecto,
+                key="rent_periodo",
+            ) or defecto
+        personalizado = periodo == "Personalizado"
+        if periodo == "Todo":
+            desde, hasta = None, None
+        elif periodo == "Este mes":
+            desde, hasta = hoy.replace(day=1), hoy
+        elif personalizado:
+            desde = hasta = None
+        else:
+            desde, hasta = hoy - timedelta(days=PERIODOS[periodo] - 1), hoy
+        # Fuera de "Personalizado" las fechas solo informan el rango elegido;
+        # la clave cambia con el período para que muestren el valor nuevo.
+        sufijo = "" if personalizado else f"_{periodo}"
+        with c_desde:
+            elegido_desde = st.date_input(
+                "Desde",
+                value=desde if not personalizado else hoy - timedelta(days=89),
+                format="DD/MM/YYYY",
+                key=f"rent_desde{sufijo}",
+                disabled=not personalizado,
+            )
+        with c_hasta:
+            elegido_hasta = st.date_input(
+                "Hasta",
+                value=hasta if not personalizado else hoy,
+                format="DD/MM/YYYY",
+                key=f"rent_hasta{sufijo}",
+                disabled=not personalizado,
+            )
+    if personalizado:
+        desde, hasta = elegido_desde, elegido_hasta
+        if desde > hasta:
+            st.warning("La fecha inicial debe ser anterior o igual a la final.")
+            return None, None, False
+    return desde, hasta, periodo == "Todo"
+
+
+def _texto_periodo(desde, hasta, todo, jornadas) -> str:
+    if todo:
+        if not jornadas:
+            return "todo el historial"
+        desde, hasta = min(jornadas), max(jornadas)
+    def _txt(fecha) -> str:
+        return f"{etiqueta_dia(fecha).split('/')[0]} {fecha.strftime('%d/%m/%Y')}"
+
+    return f"{_txt(desde)} – {_txt(hasta)}"
+
+
 def render_rentabilidad() -> None:
     """Análisis de ingresos FUDO sin ventas por producto ni conciliación."""
     from datetime import date
@@ -101,15 +175,9 @@ def render_rentabilidad() -> None:
     page_header("Análisis de ingresos FUDO", "Ingresos reales por jornada y eventos; los costos de insumos se registran mediante movimientos de inventario.")
     st.caption("Las ventas FUDO no incluyen detalle de consumo de insumos. No se calcula utilidad ni margen por producto a partir de ellas.")
     hoy = hoy_chile()
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        desde = st.date_input("Desde", value=hoy - timedelta(days=90), format="DD/MM/YYYY", key="rent_desde")
-    with c2:
-        hasta = st.date_input("Hasta", value=hoy, format="DD/MM/YYYY", key="rent_hasta")
-    with c3:
-        todo = st.checkbox("Todo el período", key="rent_todo")
-    if not todo and desde > hasta:
-        st.warning("La fecha inicial debe ser anterior o igual a la final.")
+    st.markdown("### Evolución de ingresos por jornada")
+    desde, hasta, todo = _filtros_periodo(hoy)
+    if desde is None and not todo:
         return
     try:
         # Incluir el día posterior para capturar las horas 00:00–05:59 de la última jornada.
@@ -125,22 +193,18 @@ def render_rentabilidad() -> None:
         costos = None
         st.warning("No se pudieron consultar los costos operativos por jornada.")
 
+    if not jornadas:
+        st.info("No hay datos de ventas FUDO para el período seleccionado.")
+    else:
+        st.caption(f"Período: {_texto_periodo(desde, hasta, todo, jornadas)}")
+        grafico_ingresos_jornada(jornadas)
+        st.caption("Solo se muestran jornadas con registros importados. Una fecha sin registros no equivale necesariamente a ventas cero.")
     total = sum(jornadas.values(), Decimal(0))
     metric_grid([
         {"label": "Ingresos del período", "value": _clp(total), "tone": "wine"},
         {"label": "Jornadas con ventas registradas", "value": fmt_cantidad(len(jornadas)), "tone": "default"},
         {"label": "Promedio por jornada registrada", "value": _clp(total / len(jornadas)) if jornadas else "—", "tone": "muted"},
     ])
-    if not jornadas:
-        st.info("No hay datos de ventas FUDO para el período seleccionado.")
-    else:
-        st.markdown("### Evolución de ingresos por jornada")
-        df = pd.DataFrame([
-            {"Jornada": fecha.strftime("%d/%m/%Y"), "Ingresos ($ CLP)": float(monto)}
-            for fecha, monto in sorted(jornadas.items())
-        ]).set_index("Jornada")
-        st.bar_chart(df, use_container_width=True)
-        st.caption("Solo se muestran jornadas con registros importados. Una fecha sin registros no equivale necesariamente a ventas cero.")
     try:
         eventos = listar_eventos(incluir_inactivos=True)
     except ErrorDatos as exc:

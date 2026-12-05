@@ -8,7 +8,6 @@ from __future__ import annotations
 from html import escape
 from typing import Any, Dict, List
 
-import pandas as pd
 import streamlit as st
 
 from core.exceptions import AuthorizationError
@@ -16,9 +15,8 @@ from data.alertas import resumen_alertas
 from data.errors import ErrorDatos
 from data.permisos import ADMINISTRADOR
 from ui.feedback import boton_reintentar, cargando, mostrar_error, mostrar_vacio
-from ui.graficos import grafico_alertas
 from ui.format import area_visible, fmt_cantidad, fmt_fecha_hora, fmt_fecha_larga
-from ui.layout import metric_grid, page_header, status_badge
+from ui.layout import page_header, status_badge
 
 
 ORDEN_ESTADO = {"Sin stock": 0, "Crítico": 1, "Bajo": 2}
@@ -105,29 +103,6 @@ def _tabla_alertas(filas: List[Dict[str, Any]], con_recuperacion: bool = False) 
         "</table>"
         "</div>"
     )
-
-
-def _datos_grafico(filas: List[Dict[str, Any]], por_area: bool) -> pd.DataFrame:
-    registros = []
-    nombres = [str(f.get("nombre") or "Sin nombre") for f in filas]
-    repetidos = {n for n in nombres if nombres.count(n) > 1}
-    for fila, nombre in zip(filas, nombres):
-        unidad = str(fila.get("unidad") or "")
-        area = _area_texto(fila)
-        # Si un producto aparece en varias áreas, la etiqueta lleva el área.
-        etiqueta = f"{nombre} · {area}" if (por_area and nombre in repetidos) else nombre
-        registros.append(
-            {
-                "etiqueta": etiqueta,
-                "producto": nombre,
-                "area": area,
-                "estado": fila.get("estado"),
-                "pct_minimo": round(_pct_minimo(fila), 1),
-                "stock_txt": _con_unidad(fila.get("stock_actual"), unidad),
-                "minimo_txt": _con_unidad(fila.get("stock_minimo"), unidad),
-            }
-        )
-    return pd.DataFrame(registros)
 
 
 def _ordenar(filas: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -231,38 +206,6 @@ def render_alertas() -> None:
 
     filas = _ordenar([f for f in base if f.get("estado") in estados])
 
-    def _cuenta(estado: str) -> int:
-        return sum(1 for f in base if f.get("estado") == estado)
-
-    metric_grid(
-        [
-            {
-                "label": "Sin stock",
-                "value": fmt_cantidad(_cuenta("Sin stock")),
-                "hint": "Sin existencias registradas.",
-                "tone": "muted",
-            },
-            {
-                "label": "Críticos",
-                "value": fmt_cantidad(_cuenta("Crítico")),
-                "hint": "Bajo el 70% del mínimo.",
-                "tone": "red",
-            },
-            {
-                "label": "Bajos",
-                "value": fmt_cantidad(_cuenta("Bajo")),
-                "hint": "Entre 70% y menos del mínimo.",
-                "tone": "amber",
-            },
-            {
-                "label": "Recuperados hoy",
-                "value": fmt_cantidad(len(recuperados)),
-                "hint": "Entradas de hoy que dejaron el producto sobre el mínimo.",
-                "tone": "green",
-            },
-        ]
-    )
-
     nota_area = (
         f" En «{escape(area_sel)}» el estado se calcula con el stock de esa área."
         if por_area
@@ -271,14 +214,13 @@ def render_alertas() -> None:
     st.markdown(
         '<div class="ink-data-note">'
         f"Alertas calculadas al {escape(fmt_fecha_larga(resumen.get('fecha')))}. "
-        "El gráfico muestra el stock de cada producto como porcentaje de su "
-        "mínimo, para comparar productos con unidades distintas."
+        "El % del mínimo permite comparar productos con unidades distintas."
         f"{nota_area}"
         "</div>",
         unsafe_allow_html=True,
     )
 
-    # ── Gráfico + tabla unificados ─────────────────────────────────────────
+    # ── Tabla unificada ────────────────────────────────────────────────────
     if resumen["total_productos"] == 0:
         mostrar_vacio(sin_datos)
     elif not estados:
@@ -289,12 +231,18 @@ def render_alertas() -> None:
             "Todos están en o sobre su mínimo."
         )
     else:
-        grafico_alertas(
-            _datos_grafico(filas, por_area),
-            titulo=f"Productos en alerta ({len(filas)})",
+        detalle = " · ".join(
+            f"{sum(1 for f in filas if f.get('estado') == estado)} {nombre}"
+            for estado, nombre in (
+                ("Sin stock", "sin stock"),
+                ("Crítico", "crítico(s)"),
+                ("Bajo", "bajo(s)"),
+            )
+            if estado in estados
         )
         st.markdown(
-            f'<div class="ink-table-meta"><span>{len(filas)} producto(s)</span></div>',
+            f'<div class="ink-table-meta"><span>{len(filas)} producto(s)</span>'
+            f"<span>{escape(detalle)}</span></div>",
             unsafe_allow_html=True,
         )
         st.markdown(_tabla_alertas(filas), unsafe_allow_html=True)

@@ -10,15 +10,21 @@ from typing import Any, Dict, List, Optional
 
 import streamlit as st
 
-from core.tiempo import ahora_chile
+from core.tiempo import ahora_chile, hoy_chile
 from core.utils import formatear_rut
 from core.exceptions import AuthorizationError
 from data.catalogos import listar_areas, listar_tipos_movimiento
 from data.errors import ErrorDatos
-from data.inventario import resumen_inventario, ultimos_movimientos
+from data.inventario import inventario_visible, resumen_inventario, ultimos_movimientos
 from data.productos import listar_productos
 from ui.feedback import boton_reintentar, cargando, mostrar_error, mostrar_vacio
-from ui.format import area_visible, fmt_cantidad, fmt_clp, fmt_fecha_hora
+from ui.format import (
+    area_visible,
+    fmt_cantidad,
+    fmt_clp,
+    fmt_fecha_hora,
+    fmt_fecha_larga,
+)
 from ui.layout import hero_header, metric_grid, status_badge
 
 ADMINISTRADOR = "Administrador"
@@ -183,11 +189,136 @@ def _tabla_movimientos(
     )
 
 
+DIAS_SEMANA = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+ESTADOS_ATENCION = {"Sin stock": "muted", "Crítico": "red", "Bajo": "amber"}
+ORDEN_ATENCION = {"Sin stock": 0, "Crítico": 1, "Bajo": 2}
+MAX_FICHAS = 12
+
+
+def _saludo(hora: int) -> str:
+    if 6 <= hora < 12:
+        return "Buenos días"
+    if 12 <= hora < 20:
+        return "Buenas tardes"
+    return "Buenas noches"
+
+
+def _pct_minimo(fila: Dict[str, Any]) -> Optional[float]:
+    stock = _numero(fila.get("stock_actual")) or 0.0
+    minimo = _numero(fila.get("stock_minimo")) or 0.0
+    if minimo <= 0:
+        return None
+    return max(0.0, stock / minimo * 100)
+
+
+def _ficha_producto(fila: Dict[str, Any]) -> str:
+    estado = str(fila.get("estado") or "")
+    tono = ESTADOS_ATENCION.get(estado, "muted")
+    pct = _pct_minimo(fila)
+    pct_texto = f"{pct:.0f}%" if pct is not None else "—"
+    barra = min(100.0, pct or 0.0)
+    unidad = str(fila.get("unidad") or "").strip()
+    unidad = "" if unidad == "—" else unidad
+    sufijo = f" {unidad}" if unidad else ""
+    return (
+        f'<div class="ink-ficha ink-ficha--{tono}">'
+        '<div class="ink-ficha-top">'
+        f'<span class="ink-ficha-nombre">{escape(str(fila.get("nombre") or "Sin nombre"))}</span>'
+        f"{status_badge(estado, tono)}"
+        "</div>"
+        f'<div class="ink-ficha-pct">{escape(pct_texto)}</div>'
+        '<div class="ink-ficha-label">de su stock mínimo</div>'
+        f'<div class="ink-ficha-barra"><span style="width:{barra:.0f}%"></span></div>'
+        '<div class="ink-ficha-detalle">'
+        f"Stock {escape(fmt_cantidad(fila.get('stock_actual')))}{escape(sufijo)} · "
+        f"Mínimo {escape(fmt_cantidad(fila.get('stock_minimo')))}{escape(sufijo)}"
+        "</div>"
+        "</div>"
+    )
+
+
+def _render_inicio_operario(user: Dict[str, Any], area: str) -> None:
+    """Inicio simple del operario: bienvenida y productos a atender."""
+    ahora = ahora_chile()
+    hoy = hoy_chile()
+    nombre = str(user.get("nombre_usuario") or "").strip().split(" ")[0] or "Hola"
+    fecha = f"{DIAS_SEMANA[hoy.weekday()]} {fmt_fecha_larga(hoy)}"
+    area_html = (
+        f'<div class="ink-bienvenida-area">Tu área · {escape(area)}</div>' if area else ""
+    )
+    st.markdown(
+        '<div class="ink-bienvenida">'
+        f'<div class="ink-bienvenida-saludo">{escape(_saludo(ahora.hour))}, '
+        f"{escape(nombre)} 👋</div>"
+        f'<div class="ink-bienvenida-fecha">Hoy es {escape(fecha)}</div>'
+        f"{area_html}"
+        "</div>",
+        unsafe_allow_html=True,
+    )
+
+    if not area:
+        mostrar_error(
+            AuthorizationError(
+                "Tu cuenta no tiene un área válida asignada. Contacta al administrador."
+            )
+        )
+        return
+
+    try:
+        with cargando("Revisando los productos de tu área…"):
+            filas = inventario_visible(usuario=user)
+    except (ErrorDatos, AuthorizationError) as exc:
+        mostrar_error(exc, prefijo="No se pudieron cargar los productos de tu área.")
+        boton_reintentar("inicio")
+        return
+
+    atender = sorted(
+        (f for f in filas if f.get("estado") in ESTADOS_ATENCION),
+        key=lambda f: (
+            ORDEN_ATENCION[f.get("estado")],
+            _pct_minimo(f) if _pct_minimo(f) is not None else 0.0,
+            str(f.get("nombre") or "").casefold(),
+        ),
+    )
+
+    st.markdown("## Productos a atender")
+    if not filas:
+        mostrar_vacio(
+            "Aún no hay productos con movimientos en tu área. Cuando se "
+            "registren entradas, aquí verás los que necesitan reposición."
+        )
+        return
+    if not atender:
+        st.success("Todo en orden: todos los productos de tu área están en o sobre su mínimo.")
+        return
+
+    st.caption(
+        f"{len(atender)} de {len(filas)} productos de tu área están bajo su "
+        "mínimo. Se ordenan del más urgente al menos urgente; el porcentaje "
+        "indica cuánto stock queda respecto del mínimo."
+    )
+    st.markdown(
+        '<div class="ink-fichas">'
+        + "".join(_ficha_producto(f) for f in atender[:MAX_FICHAS])
+        + "</div>",
+        unsafe_allow_html=True,
+    )
+    if len(atender) > MAX_FICHAS:
+        st.caption(
+            f"Se muestran los {MAX_FICHAS} más urgentes. Revisa la lista "
+            "completa en Alertas."
+        )
+
+
 def render_inicio() -> None:
     """Renderiza el dashboard según el rol y el área del usuario."""
     user = st.session_state.get("user") or {}
     es_admin = user.get("rol") == ADMINISTRADOR
     area = area_visible(user.get("area_asignada"))
+
+    if not es_admin:
+        _render_inicio_operario(user, area)
+        return
 
     if es_admin:
         hero_header("Inicio", "Panel general de gestión")
