@@ -271,6 +271,39 @@ CSS = """
         line-height: 1.45;
     }
 
+    .ink-page-title-row {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.4rem 0.75rem;
+    }
+
+    .ink-scope.ink-scope--inline {
+        margin: 0;
+        font-size: 0.74rem;
+    }
+
+    /* Título de sección con nota en la misma línea */
+    .ink-section {
+        display: flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 0.25rem 0.75rem;
+        margin: 1.6rem 0 0.6rem 0;
+    }
+    .stApp .ink-section .ink-section-title {
+        margin: 0;
+        padding: 0;
+        font-size: 1.15rem;
+        font-weight: 700;
+        color: var(--ink-text);
+        letter-spacing: -0.01em;
+    }
+    .ink-section-hint {
+        font-size: 0.82rem;
+        color: var(--ink-muted);
+    }
+
     /* Tarjetas métricas heredadas */
     .metric-card {
         background: var(--ink-surface);
@@ -980,6 +1013,26 @@ CSS = """
         color: var(--ink-wine);
     }
 
+    [class*="st-key-ink-filtros-"] {
+        background: var(--ink-surface);
+        border: 1px solid var(--ink-border-soft);
+        border-radius: 12px;
+        padding: 0.85rem 1rem 0.4rem 1rem;
+        margin: 0.2rem 0 1rem 0;
+        box-shadow: 0 1px 2px rgba(17, 17, 19, 0.03);
+    }
+
+    /* Selector de vista tipo pestañas dentro de la barra de acciones */
+    [class*="st-key-ink-acciones-"] [data-testid="stButtonGroup"] button {
+        min-height: 2.7rem;
+        font-weight: 600;
+    }
+    [class*="st-key-ink-acciones-"] [data-testid="stButtonGroup"] button[kind="segmented_controlActive"] {
+        background: var(--ink-wine);
+        border-color: var(--ink-wine);
+        color: #FFFFFF;
+    }
+
     [class*="st-key-ink-panel-"] {
         background: var(--ink-surface);
         border-left: 4px solid var(--ink-wine) !important;
@@ -1024,6 +1077,92 @@ CSS = """
     }
     .ink-pend-cell { font-size: 0.9rem; color: var(--ink-text); }
     .ink-pend-cell small { color: var(--ink-muted); }
+
+    /* ---------------------------------------------------------------
+       Carga de archivos: pasos, zona de carga y espera de vista previa
+       --------------------------------------------------------------- */
+    .ink-pasos {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 0.75rem;
+        margin: 0.2rem 0 1rem 0;
+    }
+    .ink-paso {
+        display: flex;
+        gap: 0.7rem;
+        align-items: flex-start;
+        background: var(--ink-surface);
+        border: 1px solid var(--ink-border-soft);
+        border-radius: 12px;
+        padding: 0.8rem 0.9rem;
+    }
+    .ink-paso-num {
+        flex: 0 0 auto;
+        width: 1.75rem;
+        height: 1.75rem;
+        border-radius: 999px;
+        background: var(--ink-wine);
+        color: #FFFFFF;
+        font-weight: 700;
+        font-size: 0.85rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .ink-paso-titulo { font-weight: 700; font-size: 0.9rem; color: var(--ink-text); }
+    .ink-paso-detalle { font-size: 0.8rem; color: var(--ink-muted); margin-top: 0.1rem; }
+
+    [data-testid="stFileUploaderDropzone"] {
+        min-height: 7.5rem;
+        background: var(--ink-wine-soft);
+        border: 2px dashed #D9A9B7;
+        border-radius: 14px;
+        transition: border-color 120ms ease, background 120ms ease;
+    }
+    [data-testid="stFileUploaderDropzone"]:hover {
+        border-color: var(--ink-wine);
+        background: #F3DEE4;
+    }
+    [data-testid="stFileUploaderDropzone"] button {
+        border-radius: 8px;
+        font-weight: 600;
+    }
+
+    .ink-espera {
+        text-align: center;
+        background: var(--ink-surface);
+        border: 1px dashed var(--ink-border);
+        border-radius: 14px;
+        padding: 2.2rem 1.25rem;
+        margin: 0.4rem 0 1rem 0;
+    }
+    .ink-espera-titulo {
+        font-weight: 700;
+        font-size: 1rem;
+        color: var(--ink-text);
+        margin-top: 0.6rem;
+    }
+    .ink-espera-detalle {
+        font-size: 0.85rem;
+        color: var(--ink-muted);
+        max-width: 34rem;
+        margin: 0.3rem auto 0 auto;
+    }
+    .ink-espera-chips {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.4rem;
+        margin-top: 0.85rem;
+    }
+    .ink-espera-chip {
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--ink-wine);
+        background: var(--ink-wine-soft);
+        border-radius: 999px;
+        padding: 0.18rem 0.6rem;
+    }
 
     /* ---------------------------------------------------------------
        Inicio del operario: bienvenida y fichas de productos a atender

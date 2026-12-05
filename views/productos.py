@@ -27,6 +27,7 @@ from data.productos import (
     registrar_producto,
 )
 from ui.acciones import Accion, barra_acciones, panel_accion
+from ui.carga import espera_archivo, guia_pasos
 from ui.feedback import boton_reintentar, cargando, mostrar_error, mostrar_vacio
 from ui.format import fmt_cantidad, fmt_clp
 from ui.layout import metric_grid, page_header, status_badge
@@ -499,10 +500,27 @@ def _plantilla_productos(existentes: List[Dict[str, Any]]) -> bytes:
     return salida.getvalue()
 
 def _importar_productos_excel(usuario: Dict[str, Any], existentes: List[Dict[str, Any]]) -> None:
-    st.caption("Descarga la plantilla, complétala y súbela. Revisa la vista previa antes de confirmar.")
-    st.download_button("Descargar plantilla de productos", _plantilla_productos(existentes), "plantilla_productos.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    archivo = st.file_uploader("Archivo Excel de productos", type=["xlsx"], key="prod_importar_excel")
+    if st.session_state.get("prod_importar_excel") is None:
+        guia_pasos([
+            ("Descarga la plantilla", "Incluye los productos actuales de ejemplo."),
+            ("Agrega los productos nuevos", "Nombre, categoría, unidad, costo y mínimos."),
+            ("Súbela y confirma", "No modifica existentes ni crea stock."),
+        ])
+    col_plantilla, col_subir = st.columns([1, 2], gap="medium")
+    with col_plantilla:
+        st.download_button(
+            "Descargar plantilla", _plantilla_productos(existentes), "plantilla_productos.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            icon=":material/download:", width="stretch",
+        )
+    with col_subir:
+        archivo = st.file_uploader("Archivo Excel de productos", type=["xlsx"], key="prod_importar_excel")
     if archivo is None:
+        espera_archivo(
+            "La vista previa de productos aparecerá aquí",
+            "Se validará cada fila (nombre, duplicados, costos y mínimos) antes de crear nada.",
+            chips=("Formato .xlsx", "Solo productos nuevos"),
+        )
         return
     try:
         libro = load_workbook(BytesIO(archivo.getvalue()), read_only=True, data_only=True)
@@ -573,16 +591,12 @@ def render_productos() -> None:
         st.error("No tienes permisos para acceder a esta sección.")
         st.stop()
 
-    page_header("Productos", "Administración del catálogo de productos")
+    page_header(
+        "Productos",
+        "Catálogo global. El stock no se crea aquí: se calcula desde los movimientos.",
+        scope="Administración",
+    )
     render_flash()
-    st.markdown(
-        '<div class="ink-scope">Administración · catálogo de productos</div>',
-        unsafe_allow_html=True,
-    )
-    st.caption(
-        "El catálogo es global. El stock se calcula desde los movimientos de "
-        "Inventario y no se crea al registrar un producto."
-    )
 
     try:
         with cargando("Cargando productos…"):

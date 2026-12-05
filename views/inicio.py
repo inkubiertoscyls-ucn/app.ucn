@@ -320,18 +320,7 @@ def render_inicio() -> None:
         _render_inicio_operario(user, area)
         return
 
-    if es_admin:
-        hero_header("Inicio", "Panel general de gestión")
-        alcance = "Inventario global · todas las áreas"
-    else:
-        subtitulo = f"Resumen de tu área · {area}" if area else "Resumen de tu área"
-        hero_header("Inicio", subtitulo)
-        alcance = f"Tu área · {area}" if area else "Área no asignada"
-
-    st.markdown(
-        f'<div class="ink-scope">{escape(alcance)}</div>',
-        unsafe_allow_html=True,
-    )
+    hero_header("Inicio", "Panel general de gestión · todas las áreas")
 
     try:
         with cargando("Cargando resumen del inventario…"):

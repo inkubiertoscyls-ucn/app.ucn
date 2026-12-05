@@ -448,16 +448,12 @@ def render_usuarios() -> None:
         st.error("No tienes permisos para acceder a esta sección.")
         st.stop()
 
-    page_header("Usuarios", "Administración de cuentas y accesos")
+    page_header(
+        "Usuarios",
+        "Los operarios nuevos quedan pendientes hasta que aceptes su ingreso.",
+        scope="Administración",
+    )
     render_flash()
-    st.markdown(
-        '<div class="ink-scope">Administración · cuentas del sistema</div>',
-        unsafe_allow_html=True,
-    )
-    st.caption(
-        "Los operarios se registran desde el inicio de sesión y quedan "
-        "pendientes hasta que un administrador acepte su ingreso."
-    )
 
     try:
         with cargando("Cargando usuarios…"):

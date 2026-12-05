@@ -8,10 +8,21 @@ from core.tiempo import hoy_chile
 from data.catalogos import listar_eventos
 from data.errors import ErrorDatos
 from data.permisos import ADMINISTRADOR
-from ui.feedback import mostrar_error
+from ui.feedback import mostrar_error, mostrar_vacio
 from ui.format import fmt_cantidad, fmt_clp
 from ui.graficos import etiqueta_dia, grafico_ingresos_jornada
-from ui.layout import metric_grid, page_header
+from ui.layout import metric_grid, page_header, section_title
+
+# Nombres cortos para mostrar; las claves internas no cambian.
+ETIQUETAS_TABLA = {
+    "Ingresos ($ CLP)": "Ingresos",
+    "Consumos ($ CLP)": "Consumos",
+    "Mermas ($ CLP)": "Mermas",
+    "Costo operativo total ($ CLP)": "Costo total",
+    "Ventas menos costos registrados ($ CLP)": "Ventas − costos",
+    "Diferencia frente al promedio sin evento ($ CLP)": "vs. promedio sin evento",
+}
+
 
 def _clp(valor: Any) -> str:
     return fmt_clp(valor) if valor is not None else "—"
@@ -172,10 +183,13 @@ def render_rentabilidad() -> None:
         st.error("No tienes permisos para acceder a esta sección.")
         st.stop()
 
-    page_header("Análisis de ingresos FUDO", "Ingresos reales por jornada y eventos; los costos de insumos se registran mediante movimientos de inventario.")
-    st.caption("Las ventas FUDO no incluyen detalle de consumo de insumos. No se calcula utilidad ni margen por producto a partir de ellas.")
+    page_header(
+        "Rentabilidad",
+        "Ingresos FUDO y costos de insumos por jornada comercial.",
+        scope="Administración",
+    )
     hoy = hoy_chile()
-    st.markdown("### Evolución de ingresos por jornada")
+    titulo_grafico = st.empty()
     desde, hasta, todo = _filtros_periodo(hoy)
     if desde is None and not todo:
         return
@@ -193,12 +207,16 @@ def render_rentabilidad() -> None:
         costos = None
         st.warning("No se pudieron consultar los costos operativos por jornada.")
 
+    # El título se dibuja arriba de los filtros, pero su nota depende del período.
+    with titulo_grafico.container():
+        section_title(
+            "Ingresos por jornada",
+            _texto_periodo(desde, hasta, todo, jornadas) if jornadas else None,
+        )
     if not jornadas:
-        st.info("No hay datos de ventas FUDO para el período seleccionado.")
+        mostrar_vacio("No hay ventas FUDO importadas para el período seleccionado.")
     else:
-        st.caption(f"Período: {_texto_periodo(desde, hasta, todo, jornadas)}")
         grafico_ingresos_jornada(jornadas)
-        st.caption("Solo se muestran jornadas con registros importados. Una fecha sin registros no equivale necesariamente a ventas cero.")
     total = sum(jornadas.values(), Decimal(0))
     metric_grid([
         {"label": "Ingresos del período", "value": _clp(total), "tone": "wine"},
@@ -210,7 +228,7 @@ def render_rentabilidad() -> None:
     except ErrorDatos as exc:
         mostrar_error(exc, prefijo="No se pudieron consultar los eventos.")
         eventos = []
-    st.markdown("### Ingresos en jornadas con artistas")
+    section_title("Ingresos en jornadas con artistas", "Ventas y costos del día de cada evento")
     fechas_evento = set()
     grupos = {}
     for evento in eventos:
@@ -226,7 +244,6 @@ def render_rentabilidad() -> None:
             grupos.setdefault(fecha, []).append(evento)
     normales = [monto for fecha, monto in jornadas.items() if fecha not in fechas_evento]
     promedio = sum(normales, Decimal(0)) / len(normales) if normales else None
-    st.caption("Ventas FUDO y costos de consumos y mermas por jornada. No atribuye las ventas a un artista individual ni representa utilidad neta.")
     filas_evento = []
     for fecha, grupo in sorted(grupos.items(), reverse=True):
         ingreso = jornadas.get(fecha)
@@ -245,7 +262,32 @@ def render_rentabilidad() -> None:
             "Diferencia frente al promedio sin evento ($ CLP)": _clp(ingreso - promedio) if ingreso is not None and promedio is not None else "Sin datos",
         })
     if filas_evento:
-        st.dataframe(pd.DataFrame(filas_evento), use_container_width=True, hide_index=True)
+        st.dataframe(
+            pd.DataFrame(filas_evento),
+            width="stretch",
+            hide_index=True,
+            column_config={
+                columna: st.column_config.TextColumn(etiqueta)
+                for columna, etiqueta in ETIQUETAS_TABLA.items()
+            },
+        )
     else:
-        st.info("No hay eventos registrados en el período.")
-    st.info("Los costos consideran consumos y mermas una sola vez. Si no hay movimientos con hora real asignables a una jornada, se muestra Sin datos, no $0. La diferencia no incluye otros gastos ni constituye utilidad neta.")
+        mostrar_vacio("No hay eventos registrados en el período.")
+
+    with st.expander("¿Cómo se calculan estos valores?", icon=":material/info:"):
+        st.markdown(
+            "\n".join(
+                [
+                    "- **Ingresos:** reporte horario de FUDO. Las ventas entre "
+                    "00:00 y 05:59 cuentan para la jornada anterior.",
+                    "- **Consumos y mermas:** salidas y mermas de inventario con "
+                    "fecha y hora real; se cuentan una sola vez.",
+                    "- **Sin datos** significa que no hay registros ese día (no "
+                    "es $0). Las jornadas sin reporte importado no aparecen en "
+                    "el gráfico.",
+                    "- **Ventas − costos** y la **diferencia frente al promedio** "
+                    "no incluyen otros gastos: no son utilidad neta ni se "
+                    "atribuyen a un artista individual.",
+                ]
+            )
+        )

@@ -52,12 +52,20 @@ class UsuariosRepository(BaseRepository):
             ("hecho_inventario", "rut_usuario"),
             ("hecho_venta_fudo", "importado_por"),
         ):
-            response = (
-                self.client.table(tabla)
-                .select(columna)
-                .in_(columna, list(ruts))
-                .execute()
-            )
+            try:
+                response = (
+                    self.client.table(tabla)
+                    .select(columna)
+                    .in_(columna, list(ruts))
+                    .execute()
+                )
+            except Exception as exc:
+                # Una tabla que no existe en este despliegue (p. ej.
+                # hecho_venta_fudo) no aporta historial; otros errores sí se
+                # propagan para no aprobar/rechazar con datos incompletos.
+                if "PGRST205" in str(exc):
+                    continue
+                raise
             con_historial.update(
                 str(fila.get(columna)) for fila in (response.data or [])
             )

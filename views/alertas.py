@@ -123,31 +123,22 @@ def render_alertas() -> None:
     area = area_visible(user.get("area_asignada"))
 
     if es_admin:
-        page_header(
-            "Alertas de stock",
-            "Productos que requieren atención en todas las áreas.",
-        )
-        alcance = "Vista global · todas las áreas"
+        alcance = "Todas las áreas"
         sin_datos = (
             "Aún no hay productos registrados. Cuando agregues productos, "
             "aquí verás los que estén sin stock, críticos o bajos."
         )
     else:
-        subtitulo = (
-            f"Productos que requieren atención en tu área · {area}"
-            if area
-            else "Productos que requieren atención en tu área"
-        )
-        page_header("Alertas de stock", subtitulo)
         alcance = f"Tu área · {area}" if area else "Área no asignada"
         sin_datos = (
             "Aún no hay movimientos en tu área. Cuando se registren entradas, "
             "aquí verás los productos sin stock, críticos o bajos."
         )
 
-    st.markdown(
-        f'<div class="ink-scope">{escape(alcance)}</div>',
-        unsafe_allow_html=True,
+    page_header(
+        "Alertas de stock",
+        "Productos bajo su mínimo que necesitan reposición.",
+        scope=alcance,
     )
 
     if not es_admin and not area:

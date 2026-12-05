@@ -92,22 +92,15 @@ def render_inventario() -> None:
     area = area_visible(user.get("area_asignada"))
 
     if es_admin:
-        page_header("Inventario", "Existencias por producto en todas las áreas")
-        alcance = "Inventario global · todas las áreas"
+        alcance = "Todas las áreas"
     else:
-        subtitulo = f"Existencias de tu área · {area}" if area else "Existencias de tu área"
-        page_header("Inventario", subtitulo)
         alcance = f"Tu área · {area}" if area else "Área no asignada"
 
-    st.markdown(
-        f'<div class="ink-scope">{escape(alcance)}</div>',
-        unsafe_allow_html=True,
-    )
-    st.caption(
-        "El stock se calcula a partir de todos los movimientos registrados "
-        "(sin separar por usuario) y no se almacena como un total aparte. "
-        "Entradas y ajustes positivos suman; salidas, mermas y ajustes "
-        "negativos restan. «Ajustes» muestra el neto con signo."
+    page_header(
+        "Inventario",
+        "Stock calculado desde los movimientos: entradas y ajustes positivos "
+        "suman; salidas, mermas y ajustes negativos restan.",
+        scope=alcance,
     )
 
     _contenido_inventario(user, es_admin, area)

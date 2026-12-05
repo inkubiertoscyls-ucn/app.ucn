@@ -22,10 +22,23 @@ TONOS_ESTADO = {
 }
 
 
-def page_header(title: str, subtitle: Optional[str] = None) -> None:
-    """Encabezado estándar de una pantalla."""
+def page_header(
+    title: str,
+    subtitle: Optional[str] = None,
+    scope: Optional[str] = None,
+) -> None:
+    """Encabezado único de una pantalla: título, alcance y una sola bajada.
+
+    Reúne en un bloque lo que antes eran tres piezas separadas (título,
+    subtítulo y etiqueta de alcance) para no apilar textos.
+    """
     # El HTML se arma sin líneas en blanco ni sangría: en markdown, una línea
     # vacía seguida de texto sangrado se muestra como bloque de código.
+    scope_html = (
+        f'<span class="ink-scope ink-scope--inline">{escape(str(scope))}</span>'
+        if scope
+        else ""
+    )
     subtitle_html = (
         f'<p class="ink-page-subtitle">{escape(str(subtitle))}</p>'
         if subtitle
@@ -33,8 +46,25 @@ def page_header(title: str, subtitle: Optional[str] = None) -> None:
     )
     st.markdown(
         '<div class="ink-page-head">'
+        '<div class="ink-page-title-row">'
         f'<h1 class="ink-page-title">{escape(str(title))}</h1>'
+        f"{scope_html}"
+        "</div>"
         f"{subtitle_html}"
+        "</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def section_title(title: str, hint: Optional[str] = None) -> None:
+    """Título de sección con una nota corta en la misma línea."""
+    hint_html = (
+        f'<span class="ink-section-hint">{escape(str(hint))}</span>' if hint else ""
+    )
+    st.markdown(
+        '<div class="ink-section">'
+        f'<h3 class="ink-section-title">{escape(str(title))}</h3>'
+        f"{hint_html}"
         "</div>",
         unsafe_allow_html=True,
     )

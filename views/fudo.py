@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 from core.tiempo import hoy_chile
 from data.permisos import ADMINISTRADOR
+from ui.carga import espera_archivo, guia_pasos
 from ui.format import fmt_cantidad, fmt_clp, fmt_fecha
 from ui.layout import metric_grid, page_header
 from ui.state import go, render_flash
@@ -225,10 +226,21 @@ def _render_desgloses(contenido, nombre, firma, user):
             st.error("No se pudieron importar los desgloses. Comprueba que no existan registros conflictivos y vuelve a intentarlo.")
 
 def _importar_horario(user):
-    st.caption("Selecciona el Excel FUDO con Evolución de ventas, Medios de pago y Ranking de camareros.")
+    if st.session_state.get("gestion_horario_upload") is None:
+        guia_pasos([
+            ("Exporta el reporte en FUDO", "El Excel original, sin modificar."),
+            ("Súbelo aquí", "Debe incluir la hoja «Evolución de ventas»."),
+            ("Revisa y confirma", "Los días ya importados no se duplican."),
+        ])
     archivo = st.file_uploader("Reporte horario original FUDO", type=["xlsx", "xls"],
                                key="gestion_horario_upload", max_upload_size=25)
     if archivo is None:
+        espera_archivo(
+            "El resumen del reporte aparecerá aquí",
+            "Verás las ventas por día y hora, los medios de pago y el ranking "
+            "de camareros antes de importar.",
+            chips=("Formato .xlsx / .xls", "Máx. 25 MB", "Sin duplicados"),
+        )
         return
     contenido = archivo.getvalue()
     from io import BytesIO
@@ -257,9 +269,12 @@ def render_fudo() -> None:
         st.error("No tienes permisos para acceder a esta sección.")
         st.stop()
 
-    page_header("Reportes de FUDO", "Importa y consulta los ingresos del reporte Excel original de FUDO.")
+    page_header(
+        "Reportes de FUDO",
+        "Importa el Excel original de FUDO y consulta las ventas cargadas.",
+        scope="Administración",
+    )
     render_flash()
-    st.markdown('<div class="ink-scope">Administración · reportes FUDO</div>', unsafe_allow_html=True)
     importar, historial = st.tabs(["Importar reporte FUDO", "Historial de ventas"])
     with importar:
         _importar_horario(user)

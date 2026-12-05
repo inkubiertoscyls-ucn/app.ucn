@@ -334,16 +334,12 @@ def render_proveedores() -> None:
         st.error("No tienes permisos para acceder a esta sección.")
         st.stop()
 
-    page_header("Proveedores", "Administración del catálogo de proveedores")
+    page_header(
+        "Proveedores",
+        "El RUT identifica al proveedor y no se modifica; desactivar conserva su historial.",
+        scope="Administración",
+    )
     render_flash()
-    st.markdown(
-        '<div class="ink-scope">Administración · catálogo de proveedores</div>',
-        unsafe_allow_html=True,
-    )
-    st.caption(
-        "El RUT es la clave del proveedor y no se modifica después del alta. "
-        "Desactivar conserva el historial de inventario."
-    )
 
     try:
         with cargando("Cargando proveedores…"):

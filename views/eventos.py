@@ -621,17 +621,13 @@ def render_eventos() -> None:
         st.error("No tienes permisos para acceder a esta sección.")
         st.stop()
 
-    page_header("Artistas y eventos", "Administración del catálogo de eventos")
+    page_header(
+        "Artistas y eventos",
+        "Cada evento es una presentación en el local; su fecha conecta las "
+        "ventas del día con Rentabilidad.",
+        scope="Administración",
+    )
     render_flash()
-    st.markdown(
-        '<div class="ink-scope">Administración · eventos y artistas</div>',
-        unsafe_allow_html=True,
-    )
-    st.caption(
-        "Cada evento es una presentación de un artista en el local: registra su "
-        "fecha para calcular la rentabilidad del artista con las ventas de ese "
-        "día (ver Rentabilidad)."
-    )
 
     try:
         with cargando("Cargando eventos…"):

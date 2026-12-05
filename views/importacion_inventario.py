@@ -19,6 +19,7 @@ from data.importacion_inventario import (
     previsualizar_importacion_inventario,
     generar_plantilla_inventario,
 )
+from ui.carga import espera_archivo, guia_pasos
 from ui.feedback import cargando, mostrar_error, mostrar_vacio
 from ui.format import fmt_cantidad, fmt_clp, fmt_fecha
 from ui.layout import metric_grid, status_badge
@@ -297,28 +298,38 @@ def render_importacion_inventario(user: Dict[str, Any]) -> None:
     if st.session_state.get("imp_inv_resultado"):
         return
 
-    st.caption(
-        "Importa movimientos de inventario desde un archivo Excel .xlsx. "
-        "Cada fila es un movimiento independiente: entrada, salida, merma o "
-        "ajuste. Si eres Operario, solo se aceptarán filas de tu área. "
-        "Primero revisa la vista previa y luego confirma: nada se guarda antes."
-    )
-
-    plantilla = _render_plantilla(user)
-    if plantilla:
-        st.download_button(
-            "Descargar plantilla de movimientos",
-            data=plantilla,
-            file_name="plantilla_movimientos_inventario.xlsx",
-            mime=(
-                "application/vnd.openxmlformats-officedocument."
-                "spreadsheetml.sheet"
-            ),
-            key="imp_inv_plantilla_descarga",
-            width="stretch",
+    guardado_previo = st.session_state.get("imp_inv_archivo")
+    if not guardado_previo:
+        guia_pasos(
+            [
+                ("Descarga la plantilla", "Trae tus productos, áreas y tipos actuales."),
+                ("Completa una fila por movimiento", "Entrada, salida, merma o ajuste."),
+                ("Súbela y revisa", "Nada se guarda hasta que confirmes."),
+            ]
         )
 
-    st.markdown("---")
+    col_plantilla, col_subir = st.columns([1, 2], gap="medium")
+    with col_plantilla:
+        plantilla = _render_plantilla(user)
+        if plantilla:
+            st.download_button(
+                "Descargar plantilla",
+                data=plantilla,
+                file_name="plantilla_movimientos_inventario.xlsx",
+                mime=(
+                    "application/vnd.openxmlformats-officedocument."
+                    "spreadsheetml.sheet"
+                ),
+                key="imp_inv_plantilla_descarga",
+                icon=":material/download:",
+                width="stretch",
+            )
+        st.caption(
+            "Si eres Operario, solo se aceptan filas de tu área."
+            if user.get("rol") != "Administrador"
+            else "Acepta también la hoja «Movimientos_Registrados_App»."
+        )
+
     guardado = st.session_state.get("imp_inv_archivo")
     if guardado:
         col_nombre, col_quitar = st.columns([4, 1])
@@ -339,19 +350,20 @@ def render_importacion_inventario(user: Dict[str, Any]) -> None:
                 _limpiar_archivo()
                 st.rerun()
 
-    upload_id = int(st.session_state.get("imp_inv_upload_id", 0))
-    archivo = st.file_uploader(
-        "Archivo Excel de movimientos",
-        type=["xlsx"],
-        key=f"imp_inv_upload_{upload_id}",
-        max_upload_size=10,
-        help=(
-             "Formato .xlsx. Debe incluir las columnas fecha, producto, area, "
-            "cantidad y, opcionalmente, hora, tipo_movimiento, costo_unitario, "
-            "proveedor, observacion y rut_usuario. También se "
-            "acepta la hoja «Movimientos_Registrados_App». Tamaño máximo: 10 MB."
-        ),
-    )
+    with col_subir:
+        upload_id = int(st.session_state.get("imp_inv_upload_id", 0))
+        archivo = st.file_uploader(
+            "Archivo Excel de movimientos",
+            type=["xlsx"],
+            key=f"imp_inv_upload_{upload_id}",
+            max_upload_size=10,
+            help=(
+                 "Formato .xlsx. Debe incluir las columnas fecha, producto, area, "
+                "cantidad y, opcionalmente, hora, tipo_movimiento, costo_unitario, "
+                "proveedor, observacion y rut_usuario. También se "
+                "acepta la hoja «Movimientos_Registrados_App». Tamaño máximo: 10 MB."
+            ),
+        )
 
     if archivo is not None:
         contenido = archivo.getvalue()
@@ -392,10 +404,11 @@ def render_importacion_inventario(user: Dict[str, Any]) -> None:
         return
 
     if not guardado:
-        st.caption(
-            "Descarga la plantilla, completa la hoja de movimientos y súbela "
-            "aquí. También puedes usar la hoja «Movimientos_Registrados_App». "
-            "La vista previa se genera automáticamente al cargar el archivo."
+        espera_archivo(
+            "La vista previa aparecerá aquí",
+            "Al subir el archivo se validará cada fila y verás qué movimientos "
+            "se importarán y cuáles tienen errores, antes de guardar nada.",
+            chips=("Formato .xlsx", "Máx. 10 MB", "Validación por fila"),
         )
         return
 

@@ -144,8 +144,7 @@ def _render_registro(
         st.markdown(
             '<div class="ink-panel-head">'
             '<div class="ink-panel-title">Registrar movimiento manual</div>'
-            '<div class="ink-panel-desc">Completa todos los datos del movimiento '
-            "y revisa el stock resultante antes de registrar.</div>"
+            '<div class="ink-panel-desc">Para cargas masivas usa «Importar desde Excel».</div>'
             "</div>",
             unsafe_allow_html=True,
         )
@@ -240,6 +239,7 @@ def _render_registro(
             fecha_movimiento = st.date_input(
                 "Fecha real del movimiento", value=hoy_chile(),
                 format="DD/MM/YYYY", key="mov_fecha_real",
+                help="Sugerida: hoy. Puedes cambiarla.",
             )
         with col_hora:
             hora_movimiento = st.time_input(
@@ -253,17 +253,17 @@ def _render_registro(
                 key="mov_observacion",
                 height=68,
             )
-        st.caption("Fecha y hora sugeridas: puedes modificarlas. La jornada comercial comienza a las 06:00 y se calcula automáticamente.")
-
         clasificacion = nombre_tipo.strip().casefold()
         if clasificacion == "salida":
-            st.caption("Costo: consumo de insumos. Se asigna a la fecha del movimiento; no se atribuye automáticamente a un artista. La hora de registro no determina la jornada comercial.")
+            efecto = "Cuenta como consumo de insumos en la jornada."
         elif clasificacion == "merma":
-            st.info("La merma se registra como pérdida de inventario y se incluye en el costo operativo de la jornada correspondiente. Se muestra separada del consumo para analizar desperdicios, sin atribuirla automáticamente a un artista.")
+            efecto = "Cuenta como pérdida (merma) en el costo de la jornada."
         elif clasificacion.startswith("ajuste"):
-            st.caption("El ajuste corrige existencias; no se considera automáticamente un gasto de jornada.")
+            efecto = "Corrige existencias; no es gasto de jornada."
         elif clasificacion == "entrada":
-            st.caption("La entrada aumenta el inventario; su valor no se contabiliza automáticamente como gasto de jornada.")
+            efecto = "Aumenta el inventario; no es gasto de jornada."
+        else:
+            efecto = ""
 
         # ── Resumen y registro ─────────────────────────────────────────────
         if id_area is None:
@@ -282,7 +282,17 @@ def _render_registro(
 
         rut = formatear_rut(user.get("rut_usuario")) if user.get("rut_usuario") else ""
         nombre_usuario = str(user.get("nombre_usuario") or "Usuario").strip()
-        st.caption(f"Responsable: {nombre_usuario} · {rut or 'sin RUT'}")
+        st.caption(
+            " · ".join(
+                parte
+                for parte in (
+                    f"{nombre_tipo}: {efecto}" if efecto else "",
+                    "La jornada comienza a las 06:00",
+                    f"Responsable: {nombre_usuario} ({rut or 'sin RUT'})",
+                )
+                if parte
+            )
+        )
 
         registrar = st.button(
             f"Registrar {nombre_tipo.lower()}",
@@ -381,75 +391,76 @@ def _render_historial(
     areas: List[Dict[str, Any]],
     es_admin: bool,
 ) -> None:
-    st.caption(
-        "Movimientos reales registrados. Las cantidades muestran el signo "
-        "según el factor de stock del tipo de movimiento."
-    )
-
-    col_desde, col_hasta, col_todo = st.columns([1, 1, 1])
     hoy = hoy_chile()
-    with col_desde:
-        desde = st.date_input(
-            "Desde",
-            value=hoy - timedelta(days=30),
-            format="DD/MM/YYYY",
-            key="hist_desde",
+    with st.container(key="ink-filtros-hist"):
+        col_texto, col_desde, col_hasta, col_todo = st.columns(
+            [2.4, 1, 1, 1], vertical_alignment="bottom"
         )
-    with col_hasta:
-        hasta = st.date_input("Hasta", value=hoy, format="DD/MM/YYYY", key="hist_hasta")
-    with col_todo:
-        st.write("")
-        todo = st.checkbox(
-            "Ver todo el historial",
-            key="hist_todo",
-            help="Ignora el rango de fechas y consulta los últimos movimientos.",
-        )
-
-    col_producto, col_tipo, col_area = st.columns([2, 1.3, 1.3])
-    with col_producto:
-        producto_filtro = st.selectbox(
-            "Producto",
-            [None] + productos,
-            format_func=lambda producto: (
-                "Todos los productos"
-                if producto is None
-                else _nombre_producto(producto)
-            ),
-            key="hist_producto",
-        )
-    with col_tipo:
-        tipo_filtro = st.selectbox(
-            "Tipo",
-            [None] + tipos,
-            format_func=lambda tipo: (
-                "Todos los tipos"
-                if tipo is None
-                else str(tipo.get("tipo_movimiento") or "Sin tipo")
-            ),
-            key="hist_tipo",
-        )
-
-    area_filtro = None
-    if es_admin:
-        with col_area:
-            area_sel = st.selectbox(
-                "Área",
-                [None] + areas,
-                format_func=lambda area: (
-                    "Todas las áreas"
-                    if area is None
-                    else str(area.get("nombre_area") or "Sin área")
-                ),
-                key="hist_area",
+        with col_texto:
+            texto = st.text_input(
+                "Buscar",
+                placeholder="Producto, área, tipo, responsable u observación",
+                key="hist_texto",
             )
-            if area_sel is not None:
-                area_filtro = int(area_sel.get("id_area"))
+        with col_todo:
+            todo = st.toggle(
+                "Todo el historial",
+                key="hist_todo",
+                help="Ignora el rango de fechas y muestra los últimos movimientos.",
+            )
+        with col_desde:
+            desde = st.date_input(
+                "Desde",
+                value=hoy - timedelta(days=30),
+                format="DD/MM/YYYY",
+                key="hist_desde",
+                disabled=todo,
+            )
+        with col_hasta:
+            hasta = st.date_input(
+                "Hasta", value=hoy, format="DD/MM/YYYY", key="hist_hasta",
+                disabled=todo,
+            )
 
-    texto = st.text_input(
-        "Buscar en el historial",
-        placeholder="Producto, categoría, área, tipo, responsable u observación",
-        key="hist_texto",
-    )
+        col_producto, col_tipo, col_area = st.columns([2.4, 1, 2])
+        with col_producto:
+            producto_filtro = st.selectbox(
+                "Producto",
+                [None] + productos,
+                format_func=lambda producto: (
+                    "Todos los productos"
+                    if producto is None
+                    else _nombre_producto(producto)
+                ),
+                key="hist_producto",
+            )
+        with col_tipo:
+            tipo_filtro = st.selectbox(
+                "Tipo",
+                [None] + tipos,
+                format_func=lambda tipo: (
+                    "Todos los tipos"
+                    if tipo is None
+                    else str(tipo.get("tipo_movimiento") or "Sin tipo")
+                ),
+                key="hist_tipo",
+            )
+
+        area_filtro = None
+        if es_admin:
+            with col_area:
+                area_sel = st.selectbox(
+                    "Área",
+                    [None] + areas,
+                    format_func=lambda area: (
+                        "Todas las áreas"
+                        if area is None
+                        else str(area.get("nombre_area") or "Sin área")
+                    ),
+                    key="hist_area",
+                )
+                if area_sel is not None:
+                    area_filtro = int(area_sel.get("id_area"))
 
     id_producto = (
         int(producto_filtro.get("id_producto"))
@@ -508,7 +519,7 @@ def _render_historial(
     st.markdown(
         '<div class="ink-table-meta">'
         f"<span>{len(filas)} movimiento(s)</span>"
-        f"<span>{'Vista global · todas las áreas' if es_admin else 'Vista de tu área'}</span>"
+        "<span>+ suma al stock · − resta</span>"
         "</div>",
         unsafe_allow_html=True,
     )
@@ -520,6 +531,16 @@ def _render_historial(
         )
 
 
+VISTA_IMPORTAR = "Importar movimientos (Excel)"
+VISTA_REGISTRAR = "Registrar movimiento manual"
+VISTA_HISTORIAL = "Historial"
+VISTAS = {
+    VISTA_IMPORTAR: ":material/upload_file: Importar desde Excel",
+    VISTA_REGISTRAR: ":material/edit_note: Registrar manual",
+    VISTA_HISTORIAL: ":material/history: Historial",
+}
+
+
 def render_movimientos() -> None:
     """Renderiza el registro y el historial de movimientos."""
     user = st.session_state.get("user") or {}
@@ -527,25 +548,14 @@ def render_movimientos() -> None:
     area = area_visible(user.get("area_asignada"))
 
     if es_admin:
-        page_header(
-            "Movimientos",
-            "Importa movimientos desde Excel o registra entradas, salidas, "
-            "mermas y ajustes manualmente.",
-        )
-        alcance = "Vista global · todas las áreas"
+        alcance = "Todas las áreas"
     else:
-        subtitulo = (
-            "Importa movimientos desde Excel o registra uno manualmente en "
-            f"tu área · {area}"
-            if area
-            else "Importa o registra los movimientos de tu área"
-        )
-        page_header("Movimientos", subtitulo)
         alcance = f"Tu área · {area}" if area else "Área no asignada"
 
-    st.markdown(
-        f'<div class="ink-scope">{escape(alcance)}</div>',
-        unsafe_allow_html=True,
+    page_header(
+        "Movimientos",
+        "Importa desde Excel o registra entradas, salidas, mermas y ajustes.",
+        scope=alcance,
     )
     _consumir_confirmacion()
     _reset_formulario()
@@ -568,32 +578,26 @@ def render_movimientos() -> None:
         boton_reintentar("movimientos")
         return
 
-    opciones_vista = [
-        "Importar movimientos (Excel)",
-        "Registrar movimiento manual",
-        "Historial",
-    ]
-    vista = st.radio(
-        "Vista",
-        opciones_vista,
-        horizontal=True,
-        label_visibility="collapsed",
-        key="mov_vista",
-    )
+    with st.container(key="ink-acciones-mov"):
+        vista = st.segmented_control(
+            "Vista",
+            list(VISTAS),
+            default=VISTA_IMPORTAR,
+            format_func=lambda opcion: VISTAS[opcion],
+            label_visibility="collapsed",
+            key="mov_vista",
+            width="stretch",
+        ) or VISTA_IMPORTAR
 
-    if vista == "Importar movimientos (Excel)":
+    if vista == VISTA_IMPORTAR:
         render_importacion_inventario(user)
-    elif vista == "Registrar movimiento manual":
+    elif vista == VISTA_REGISTRAR:
         if es_admin and not areas:
             mostrar_vacio(
                 "No hay áreas activas para registrar movimientos. "
                 "Contacta al administrador."
             )
             return
-        st.caption(
-            "Alternativa secundaria para registrar un movimiento puntual. "
-            "Para cargas masivas usa «Importar movimientos (Excel)»."
-        )
         _render_registro(user, productos, tipos, areas, es_admin)
     else:
         _render_historial(user, productos, tipos, areas, es_admin)
