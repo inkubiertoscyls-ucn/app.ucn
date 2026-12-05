@@ -500,7 +500,7 @@ def _plantilla_productos(existentes: List[Dict[str, Any]]) -> bytes:
     return salida.getvalue()
 
 def _importar_productos_excel(usuario: Dict[str, Any], existentes: List[Dict[str, Any]]) -> None:
-    if st.session_state.get("prod_importar_excel") is None:
+    if st.session_state.get(f"prod_importar_excel_{st.session_state.get('prod_importar_version', 0)}") is None:
         guia_pasos([
             ("Descarga la plantilla", "Incluye los productos actuales de ejemplo."),
             ("Agrega los productos nuevos", "Nombre, categoría, unidad, costo y mínimos."),
@@ -514,7 +514,14 @@ def _importar_productos_excel(usuario: Dict[str, Any], existentes: List[Dict[str
             icon=":material/download:", width="stretch",
         )
     with col_subir:
-        archivo = st.file_uploader("Archivo Excel de productos", type=["xlsx"], key="prod_importar_excel")
+        if "prod_importar_version" not in st.session_state:
+            st.session_state["prod_importar_version"] = 0
+
+        archivo = st.file_uploader(
+            "Archivo Excel de productos",
+            type=["xlsx"],
+            key=f"prod_importar_excel_{st.session_state['prod_importar_version']}",
+        )
     if archivo is None:
         espera_archivo(
             "La vista previa de productos aparecerá aquí",
@@ -581,6 +588,7 @@ def _importar_productos_excel(usuario: Dict[str, Any], existentes: List[Dict[str
             st.error(f"Se crearon {creados} productos antes de encontrar un error. Revisa el catálogo antes de reintentar; no se duplicarán productos existentes.")
             return
         flash("success", f"Se importaron {creados} productos correctamente.")
+        st.session_state["prod_importar_version"] += 1
         st.rerun()
 
 
