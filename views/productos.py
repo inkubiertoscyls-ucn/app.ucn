@@ -170,7 +170,7 @@ def _tabla_productos(productos: List[Dict[str, Any]]) -> str:
         activo = bool(fila.get("activo"))
         estado = status_badge("Activo" if activo else "Inactivo", "green" if activo else "muted")
         costo = fila.get("costo_base")
-        costo_texto = "—" if costo is None else fmt_clp(costo)
+        costo_texto = "—" if costo is None else f"${float(costo):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
         cuerpo.append(
             "<tr>"
             f'<td><span class="ink-product-name">'
