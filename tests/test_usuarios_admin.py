@@ -46,6 +46,7 @@ OPERARIO = {
     "rol": "Operario",
     "area_asignada": "Barra",
     "activo": False,
+    "solicitud_pendiente": True,
     "fecha_creacion": "2026-02-04T10:30:00+00:00",
 }
 OPERARIO_ACTIVO = {
@@ -190,7 +191,7 @@ class TestActivacionYDesactivacion:
             (
                 "rut_usuario",
                 normalizar_rut(OPERARIO["rut_usuario"]),
-                {"activo": True},
+                {"activo": True, "solicitud_pendiente": False},
             )
         ]
 
@@ -550,6 +551,19 @@ class TestSolicitudesPendientes:
         pendientes = servicio.solicitudes_pendientes()
 
         assert [fila["rut_usuario"] for fila in pendientes] == [OPERARIO["rut_usuario"]]
+
+    def test_aprobar_y_desactivar_no_reabre_solicitud_sin_historial(self):
+        servicio = _servicio([ADMIN, OPERARIO])
+        rut = OPERARIO["rut_usuario"]
+        admin = ADMIN["rut_usuario"]
+
+        assert servicio.activar_usuario(rut, autorizado_por=admin)["solicitud_pendiente"] is False
+        assert servicio.desactivar_usuario(rut, autorizado_por=admin)["activo"] is False
+        assert servicio.solicitudes_pendientes() == []
+        with pytest.raises(ValidationError):
+            servicio.rechazar_solicitud(rut, autorizado_por=admin)
+        assert servicio.repo.get_by_rut(rut) is not None
+        assert servicio.activar_usuario(rut, autorizado_por=admin)["activo"] is True
 
     def test_rechazar_elimina_la_solicitud(self):
         servicio = _servicio([ADMIN, OPERARIO])

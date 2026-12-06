@@ -50,6 +50,8 @@ class UsuariosService:
             datos["rol"] = "Operario"
             datos["activo"] = False
 
+        datos["solicitud_pendiente"] = datos["rol"] == "Operario"
+
         if self.repo.get_by_rut(rut_norm):
             raise ValidationError("Ya existe un usuario con ese RUT")
         datos["rut_usuario"] = rut_norm
@@ -163,6 +165,8 @@ class UsuariosService:
         datos = dict(data)  # no modificar el diccionario de quien llama
         if "password_hash" in datos:
             raise ValidationError("No se acepta password_hash directo")
+        if "solicitud_pendiente" in datos:
+            raise ValidationError("La solicitud se gestiona desde el flujo de activación")
         if "rol" in datos and datos["rol"] not in ["Administrador", "Operario"]:
             raise ValidationError("Rol inválido. Debe ser 'Administrador' o 'Operario'")
         if "password" in datos:
@@ -182,7 +186,9 @@ class UsuariosService:
         self._administrador_autorizado(autorizado_por)
         if usuario.get("activo", False):
             return usuario
-        return self.repo.update("rut_usuario", rut_norm, {"activo": True})
+        return self.repo.update(
+            "rut_usuario", rut_norm, {"activo": True, "solicitud_pendiente": False}
+        )
 
     def desactivar_usuario(self, rut: str, autorizado_por: str = None) -> Dict:
         """Deactivate user without deleting their history.
@@ -217,16 +223,11 @@ class UsuariosService:
         return self.repo.deactivate("rut_usuario", rut_norm)
 
     def solicitudes_pendientes(self) -> List[Dict]:
-        """Operarios inactivos que nunca han registrado actividad.
-
-        Son las cuentas creadas desde el registro público que esperan que un
-        administrador acepte o rechace su ingreso. Una cuenta desactivada que
-        ya tiene historial no es una solicitud pendiente.
-        """
+        """Solicitudes de registro aún sin aprobar."""
         candidatos = [
             usuario
             for usuario in self.repo.get_by_rol("Operario")
-            if not usuario.get("activo", False)
+            if not usuario.get("activo", False) and usuario.get("solicitud_pendiente") is True
         ]
         if not candidatos:
             return []
@@ -253,7 +254,11 @@ class UsuariosService:
             raise NotFoundError("Usuario no encontrado")
         self._administrador_autorizado(autorizado_por)
 
-        if usuario.get("rol") != "Operario" or usuario.get("activo", False):
+        if (
+            usuario.get("rol") != "Operario"
+            or usuario.get("activo", False)
+            or usuario.get("solicitud_pendiente") is not True
+        ):
             raise ValidationError(
                 "Solo se pueden rechazar solicitudes de operarios pendientes de activación."
             )
