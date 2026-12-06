@@ -578,7 +578,7 @@ def render_usuarios() -> None:
     if abierta is not None:
         with panel_accion("usr", abierta):
             paneles = {"estado": _panel_estado, "editar": _panel_editar, "eliminar": _panel_eliminar}
-            paneles[abierta](usuarios, usuario)
+            paneles[abierta.clave](usuarios, usuario)
 
     if pendientes:
         _solicitudes_pendientes(pendientes, usuario)
