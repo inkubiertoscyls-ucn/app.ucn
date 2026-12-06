@@ -356,7 +356,15 @@ def _panel_editar(usuarios: List[Dict[str, Any]], usuario: Dict[str, Any]) -> No
     if not cuenta:
         return
     rut = str(cuenta["rut_usuario"])
-    es_admin = cuenta.get("rol") == ADMINISTRADOR
+    rol_actual = cuenta["rol"]
+    propia = rut == str(usuario.get("rut_usuario") or "")
+    roles = [rol_actual] if propia or not cuenta.get("activo") else ROLES[1:]
+    nuevo_rol = st.selectbox(
+        "Rol", roles, index=roles.index(rol_actual), disabled=len(roles) == 1,
+        key=f"usr_editar_rol_{rut}",
+        help="Activa primero una cuenta inactiva. Tu propio rol no se puede cambiar aquí.",
+    )
+    es_admin = nuevo_rol == ADMINISTRADOR
     try:
         areas = ["Todas"] if es_admin else [
             fila["nombre_area"] for fila in listar_areas()
@@ -372,13 +380,25 @@ def _panel_editar(usuarios: List[Dict[str, Any]], usuario: Dict[str, Any]) -> No
         izquierda, derecha = st.columns(2)
         with izquierda:
             nuevo_rut = st.text_input("RUT", value=formatear_rut(rut), max_chars=14)
-            area = st.selectbox("Área asignada", areas, index=0 if es_admin else indice, disabled=es_admin)
+            area = st.selectbox(
+                "Área asignada", areas, index=0 if es_admin else indice, disabled=es_admin,
+                key=f"usr_editar_area_{rut}_{nuevo_rol}",
+                placeholder="Selecciona un área activa",
+            )
         with derecha:
             password = st.text_input("Nueva contraseña", type="password", help="Déjala vacía para conservar la actual.")
             confirmacion = st.text_input("Confirmar nueva contraseña", type="password")
+        cambia_rol = nuevo_rol != rol_actual
+        confirmar_rol = (
+            st.checkbox(f"Confirmo el cambio de rol a {nuevo_rol}.", key=f"usr_rol_confirmar_{rut}_{nuevo_rol}")
+            if cambia_rol else True
+        )
         guardar = st.form_submit_button("Guardar cambios", type="primary")
 
     if not guardar:
+        return
+    if not confirmar_rol:
+        st.error("Confirma el cambio de rol antes de guardar.")
         return
     if password != confirmacion:
         st.error("Las contraseñas no coinciden.")
@@ -386,7 +406,7 @@ def _panel_editar(usuarios: List[Dict[str, Any]], usuario: Dict[str, Any]) -> No
     try:
         resultado = editar_cuenta(
             rut, nuevo_rut=nuevo_rut, area_asignada=area or "",
-            password=password or None, usuario=usuario,
+            password=password or None, nuevo_rol=nuevo_rol, usuario=usuario,
         )
     except (ErrorDatos, AuthorizationError) as exc:
         mostrar_error(exc, prefijo="No se pudo actualizar la cuenta.")
@@ -570,7 +590,7 @@ def render_usuarios() -> None:
                 "Conserva la cuenta y su historial.",
             ),
             Accion("editar", "Editar cuenta", ":material/edit:", "Editar una cuenta",
-                   "Cambia su RUT, área asignada o contraseña."),
+                   "Cambia su RUT, rol, área asignada o contraseña."),
             Accion("eliminar", "Eliminar cuenta", ":material/delete:", "Eliminar una cuenta",
                    "Disponible para cuentas ajenas sin historial."),
         ],

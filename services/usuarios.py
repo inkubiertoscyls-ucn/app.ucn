@@ -180,11 +180,12 @@ class UsuariosService:
 
     def editar_cuenta(
         self, rut: str, *, nuevo_rut: str, area_asignada: str,
-        password: Optional[str] = None, autorizado_por: Optional[str] = None,
+        password: Optional[str] = None, nuevo_rol: Optional[str] = None,
+        autorizado_por: Optional[str] = None,
     ) -> Dict:
-        """Edita la identidad y las credenciales conservando el rol."""
+        """Actualiza una cuenta y valida rol y área como una sola operación."""
         self._exigir_autorizador(autorizado_por)
-        self._administrador_autorizado(autorizado_por)
+        admin = self._administrador_autorizado(autorizado_por)
         rut_actual = normalizar_rut(rut)
         cuenta = self.consultar_usuario(rut_actual)
         if not cuenta:
@@ -196,10 +197,19 @@ class UsuariosService:
         if rut_destino != rut_actual and self.consultar_usuario(rut_destino):
             raise ValidationError("Ese RUT ya pertenece a otra cuenta")
 
+        rol_actual = cuenta["rol"]
+        rol = rol_actual if nuevo_rol is None else nuevo_rol
+        if rol not in {"Administrador", "Operario"}:
+            raise ValidationError("Selecciona un rol válido")
+        rut_admin = normalizar_rut(admin["rut_usuario"])
+        if rol != rol_actual:
+            if rut_actual == rut_admin:
+                raise AuthorizationError("No puedes cambiar el rol de tu propia cuenta")
+            if not cuenta.get("activo"):
+                raise ValidationError("Activa la cuenta antes de cambiar su rol")
+
         area = str(area_asignada or "").strip()
-        if cuenta.get("rol") == "Administrador":
-            if area.casefold() != "todas":
-                raise ValidationError("El área de un administrador debe ser Todas")
+        if rol == "Administrador":
             area = "Todas"
         else:
             if not area or area.casefold() == "todas":
@@ -210,10 +220,14 @@ class UsuariosService:
                 raise ValidationError("Selecciona un área activa para el operario")
             area = next(fila["nombre_area"] for fila in areas if int(fila["id_area"]) == id_area)
 
-        datos = {"rut_usuario": rut_destino, "area_asignada": area}
-        if password:
-            datos["password"] = password
-        return self.modificar_usuario(rut_actual, datos, modificado_por_rut=autorizado_por)
+        try:
+            clave_hash = hash_password(password) if password else None
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        return self.repo.editar_cuenta(
+            rut=rut_actual, administrador=rut_admin, nuevo_rut=rut_destino,
+            rol_actual=rol_actual, rol=rol, area=area, clave_hash=clave_hash,
+        )
 
     def eliminar_cuenta(self, rut: str, autorizado_por: Optional[str] = None) -> bool:
         """Elimina una cuenta ajena solo si no tiene registros asociados."""

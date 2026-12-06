@@ -71,6 +71,20 @@ class UsuariosRepository(BaseRepository):
             )
         return con_historial
 
+    def editar_cuenta(
+        self, *, rut: str, administrador: str, nuevo_rut: str,
+        rol_actual: str, rol: str, area: str, clave_hash: Optional[str],
+    ) -> Dict:
+        respuesta = self.client.rpc(
+            "ink_editar_cuenta",
+            {
+                "p_rut": rut, "p_administrador": administrador, "p_nuevo_rut": nuevo_rut,
+                "p_rol_actual": rol_actual, "p_rol": rol, "p_area": area,
+                "p_password_hash": clave_hash,
+            },
+        ).execute()
+        return respuesta.data
+
     def eliminar_cuenta(self, rut: str, autorizado_por: str) -> bool:
         resultado = self.client.rpc(
             "ink_eliminar_cuenta",

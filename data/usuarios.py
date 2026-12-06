@@ -131,13 +131,13 @@ def rechazar_solicitud(
 
 def editar_cuenta(
     rut: str, *, nuevo_rut: str, area_asignada: str, password: Optional[str] = None,
-    usuario: Optional[Dict[str, Any]] = None,
+    nuevo_rol: Optional[str] = None, usuario: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     actual = exigir_admin(usuario)
     try:
         resultado = UsuariosService().editar_cuenta(
             rut, nuevo_rut=nuevo_rut, area_asignada=area_asignada,
-            password=password, autorizado_por=actual.get("rut_usuario"),
+            password=password, nuevo_rol=nuevo_rol, autorizado_por=actual.get("rut_usuario"),
         )
     except Exception as exc:
         raise como_error(exc) from exc
