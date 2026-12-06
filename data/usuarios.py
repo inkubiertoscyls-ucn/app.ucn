@@ -127,3 +127,28 @@ def rechazar_solicitud(
         raise como_error(exc) from exc
     limpiar_cache()
     return resultado
+
+
+def editar_cuenta(
+    rut: str, *, nuevo_rut: str, area_asignada: str, password: Optional[str] = None,
+    usuario: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    actual = exigir_admin(usuario)
+    try:
+        resultado = UsuariosService().editar_cuenta(
+            rut, nuevo_rut=nuevo_rut, area_asignada=area_asignada,
+            password=password, autorizado_por=actual.get("rut_usuario"),
+        )
+    except Exception as exc:
+        raise como_error(exc) from exc
+    limpiar_cache()
+    return _sanitizar(resultado)
+
+
+def eliminar_cuenta(rut: str, *, usuario: Optional[Dict[str, Any]] = None) -> None:
+    actual = exigir_admin(usuario)
+    try:
+        UsuariosService().eliminar_cuenta(rut, autorizado_por=actual.get("rut_usuario"))
+    except Exception as exc:
+        raise como_error(exc) from exc
+    limpiar_cache()

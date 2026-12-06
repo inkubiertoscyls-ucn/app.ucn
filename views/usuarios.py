@@ -14,11 +14,14 @@ import streamlit as st
 
 from core.exceptions import AuthorizationError
 from core.utils import formatear_rut
+from data.catalogos import listar_areas
 from data.errors import ErrorDatos
 from data.permisos import ADMINISTRADOR
 from data.usuarios import (
     activar_usuario,
     desactivar_usuario,
+    editar_cuenta,
+    eliminar_cuenta,
     listar_solicitudes_pendientes,
     listar_usuarios,
     rechazar_solicitud,
@@ -337,6 +340,85 @@ def _panel_estado(
         )
 
 
+def _seleccionar_cuenta(usuarios: List[Dict[str, Any]], clave: str):
+    return st.selectbox(
+        "Cuenta", usuarios, index=None, placeholder="Selecciona una cuenta",
+        format_func=lambda fila: (
+            f"{fila.get('nombre_usuario') or 'Sin nombre'} · "
+            f"{formatear_rut(fila.get('rut_usuario'))}"
+        ),
+        key=clave,
+    )
+
+
+def _panel_editar(usuarios: List[Dict[str, Any]], usuario: Dict[str, Any]) -> None:
+    cuenta = _seleccionar_cuenta(usuarios, "usr_editar_cuenta")
+    if not cuenta:
+        return
+    rut = str(cuenta["rut_usuario"])
+    es_admin = cuenta.get("rol") == ADMINISTRADOR
+    try:
+        areas = ["Todas"] if es_admin else [
+            fila["nombre_area"] for fila in listar_areas()
+            if fila.get("nombre_area") and fila["nombre_area"].strip().casefold() != "todas"
+        ]
+    except ErrorDatos as exc:
+        mostrar_error(exc, prefijo="No se pudieron cargar las áreas.")
+        return
+    actual = _area_texto(cuenta.get("area_asignada"))
+    indice = next((i for i, nombre in enumerate(areas) if _normalizar(nombre) == _normalizar(actual)), None)
+
+    with st.form(f"usr_editar_form_{rut}", clear_on_submit=True):
+        izquierda, derecha = st.columns(2)
+        with izquierda:
+            nuevo_rut = st.text_input("RUT", value=formatear_rut(rut), max_chars=14)
+            area = st.selectbox("Área asignada", areas, index=0 if es_admin else indice, disabled=es_admin)
+        with derecha:
+            password = st.text_input("Nueva contraseña", type="password", help="Déjala vacía para conservar la actual.")
+            confirmacion = st.text_input("Confirmar nueva contraseña", type="password")
+        guardar = st.form_submit_button("Guardar cambios", type="primary")
+
+    if not guardar:
+        return
+    if password != confirmacion:
+        st.error("Las contraseñas no coinciden.")
+        return
+    try:
+        resultado = editar_cuenta(
+            rut, nuevo_rut=nuevo_rut, area_asignada=area or "",
+            password=password or None, usuario=usuario,
+        )
+    except (ErrorDatos, AuthorizationError) as exc:
+        mostrar_error(exc, prefijo="No se pudo actualizar la cuenta.")
+        return
+    if rut == str(usuario.get("rut_usuario")):
+        st.session_state.user = {**usuario, **resultado}
+    flash("success", f"Cuenta actualizada: {cuenta['nombre_usuario']}.")
+    st.rerun()
+
+
+def _panel_eliminar(usuarios: List[Dict[str, Any]], usuario: Dict[str, Any]) -> None:
+    candidatos = [fila for fila in usuarios if fila.get("rut_usuario") != usuario.get("rut_usuario")]
+    if not candidatos:
+        mostrar_vacio("No hay otras cuentas para eliminar.")
+        return
+    cuenta = _seleccionar_cuenta(candidatos, "usr_eliminar_cuenta")
+    if not cuenta:
+        return
+    rut = str(cuenta["rut_usuario"])
+    nombre = str(cuenta["nombre_usuario"])
+    st.warning("La eliminación es permanente. Si la cuenta tiene historial, debes desactivarla.")
+    confirmado = st.checkbox(f"Confirmo que quiero eliminar la cuenta de {nombre}.", key=f"usr_confirmar_eliminar_{rut}")
+    if st.button("Eliminar cuenta", type="primary", disabled=not confirmado, key="usr_eliminar"):
+        try:
+            eliminar_cuenta(rut, usuario=usuario)
+        except (ErrorDatos, AuthorizationError) as exc:
+            mostrar_error(exc, prefijo="No se pudo eliminar la cuenta.")
+            return
+        flash("success", f"Cuenta eliminada: {nombre}.")
+        st.rerun()
+
+
 def _rechazar(rut: str, nombre: str, usuario: Dict[str, Any]) -> None:
     try:
         with cargando(f"Rechazando la solicitud de {nombre}…"):
@@ -485,13 +567,18 @@ def render_usuarios() -> None:
             Accion(
                 "estado", "Activar / desactivar cuenta", ":material/toggle_on:",
                 "Activar o desactivar una cuenta",
-                "No elimina al usuario ni su historial.",
+                "Conserva la cuenta y su historial.",
             ),
+            Accion("editar", "Editar cuenta", ":material/edit:", "Editar una cuenta",
+                   "Cambia su RUT, área asignada o contraseña."),
+            Accion("eliminar", "Eliminar cuenta", ":material/delete:", "Eliminar una cuenta",
+                   "Disponible para cuentas ajenas sin historial."),
         ],
     )
     if abierta is not None:
         with panel_accion("usr", abierta):
-            _panel_estado(usuarios, usuario)
+            paneles = {"estado": _panel_estado, "editar": _panel_editar, "eliminar": _panel_eliminar}
+            paneles[abierta](usuarios, usuario)
 
     if pendientes:
         _solicitudes_pendientes(pendientes, usuario)

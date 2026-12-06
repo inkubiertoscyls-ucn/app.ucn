@@ -3,6 +3,8 @@ Usuarios service - Business logic for users, permissions.
 """
 from typing import List, Dict, Optional
 from repositories.usuarios import UsuariosRepository
+from repositories.base import BaseRepository
+from core.areas import resolver_area_id
 from core.exceptions import ValidationError, NotFoundError, AuthorizationError, InvalidRUTError, AuthenticationError
 from core.utils import normalizar_rut, validar_rut
 from core.auth_password import hash_password, verify_password
@@ -175,6 +177,59 @@ class UsuariosService:
             except ValueError as e:
                 raise ValidationError(str(e))
         return self.repo.update("rut_usuario", rut_norm, datos)
+
+    def editar_cuenta(
+        self, rut: str, *, nuevo_rut: str, area_asignada: str,
+        password: Optional[str] = None, autorizado_por: Optional[str] = None,
+    ) -> Dict:
+        """Edita la identidad y las credenciales conservando el rol."""
+        self._exigir_autorizador(autorizado_por)
+        self._administrador_autorizado(autorizado_por)
+        rut_actual = normalizar_rut(rut)
+        cuenta = self.consultar_usuario(rut_actual)
+        if not cuenta:
+            raise NotFoundError("Usuario no encontrado")
+
+        rut_destino = normalizar_rut(nuevo_rut)
+        if not validar_rut(rut_destino):
+            raise InvalidRUTError("RUT inválido")
+        if rut_destino != rut_actual and self.consultar_usuario(rut_destino):
+            raise ValidationError("Ese RUT ya pertenece a otra cuenta")
+
+        area = str(area_asignada or "").strip()
+        if cuenta.get("rol") == "Administrador":
+            if area.casefold() != "todas":
+                raise ValidationError("El área de un administrador debe ser Todas")
+            area = "Todas"
+        else:
+            if not area or area.casefold() == "todas":
+                raise ValidationError("Selecciona un área específica para el operario")
+            areas = BaseRepository("dim_area").get_all({"activo": True})
+            id_area = resolver_area_id(area, areas)
+            if id_area is None:
+                raise ValidationError("Selecciona un área activa para el operario")
+            area = next(fila["nombre_area"] for fila in areas if int(fila["id_area"]) == id_area)
+
+        datos = {"rut_usuario": rut_destino, "area_asignada": area}
+        if password:
+            datos["password"] = password
+        return self.modificar_usuario(rut_actual, datos, modificado_por_rut=autorizado_por)
+
+    def eliminar_cuenta(self, rut: str, autorizado_por: Optional[str] = None) -> bool:
+        """Elimina una cuenta ajena solo si no tiene registros asociados."""
+        self._exigir_autorizador(autorizado_por)
+        autorizador = self._administrador_autorizado(autorizado_por)
+        rut_cuenta = normalizar_rut(rut)
+        rut_admin = normalizar_rut(autorizador["rut_usuario"])
+        if rut_cuenta == rut_admin:
+            raise AuthorizationError("No puedes eliminar tu propia cuenta")
+        if not self.consultar_usuario(rut_cuenta):
+            raise NotFoundError("Usuario no encontrado")
+        if self.repo.ruts_con_historial([rut_cuenta]):
+            raise ValidationError("La cuenta tiene historial. Puedes desactivarla para conservar sus registros.")
+        if not self.repo.eliminar_cuenta(rut_cuenta, rut_admin):
+            raise NotFoundError("Usuario no encontrado")
+        return True
 
     def activar_usuario(self, rut: str, autorizado_por: str = None) -> Dict:
         """Activate user. Un administrador activo debe autorizar la acción."""

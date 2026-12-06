@@ -71,6 +71,13 @@ class UsuariosRepository(BaseRepository):
             )
         return con_historial
 
+    def eliminar_cuenta(self, rut: str, autorizado_por: str) -> bool:
+        resultado = self.client.rpc(
+            "ink_eliminar_cuenta",
+            {"p_rut": rut, "p_administrador": autorizado_por},
+        ).execute()
+        return resultado.data is True
+
     def es_activo(self, rut: str) -> bool:
         """Check if user is active."""
         usuario = self.get_by_rut(rut)
