@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import timedelta, datetime
 from html import escape
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Set
 
 import streamlit as st
 
@@ -19,7 +19,7 @@ from core.utils import formatear_rut
 from core.exceptions import AuthorizationError
 from data.catalogos import area_id, listar_areas, listar_tipos_movimiento, listar_proveedores
 from data.errors import ErrorDatos
-from data.inventario import stock_actual
+from data.inventario import productos_por_area, stock_actual
 from data.movimientos import historial_movimientos, registrar_movimiento
 from data.permisos import ADMINISTRADOR
 from data.productos import listar_productos
@@ -47,6 +47,32 @@ def _nombre_producto(producto: Dict[str, Any]) -> str:
     nombre = str(producto.get("nombre_producto") or "Sin nombre").strip()
     categoria = str(producto.get("categoria") or "").strip()
     return f"{nombre} · {categoria}" if categoria else nombre
+
+
+def productos_del_area(
+    productos: List[Dict[str, Any]],
+    id_area: Optional[int],
+    por_area: Dict[int, Set[int]],
+) -> List[Dict[str, Any]]:
+    """Productos que corresponden a un área.
+
+    Incluye los que ya tienen movimientos en esa área y los que aún no tienen
+    movimientos en ninguna (productos nuevos), para poder darles su primera
+    entrada. Sin área elegida devuelve todos.
+    """
+    if id_area is None:
+        return list(productos)
+    del_area = por_area.get(int(id_area), set())
+    con_area = set().union(*por_area.values()) if por_area else set()
+    resultado = []
+    for producto in productos:
+        try:
+            id_producto = int(producto.get("id_producto"))
+        except (TypeError, ValueError):
+            continue
+        if id_producto in del_area or id_producto not in con_area:
+            resultado.append(producto)
+    return resultado
 
 
 def _costo_inicial(producto: Dict[str, Any]) -> float:
@@ -185,11 +211,31 @@ def _render_registro(
                 key="mov_tipo",
             )
         with col_producto:
+            ver_todos = st.session_state.get("mov_ver_todos", False)
+            opciones_producto = productos
+            if id_area is not None and not ver_todos:
+                try:
+                    por_area = productos_por_area(usuario=user)
+                except (ErrorDatos, AuthorizationError):
+                    por_area = {}
+                opciones_producto = productos_del_area(productos, id_area, por_area)
+                if not opciones_producto:
+                    opciones_producto = productos
             producto = st.selectbox(
                 "Producto",
-                productos,
+                opciones_producto,
                 format_func=_nombre_producto,
-                key="mov_producto",
+                key=f"mov_producto_{id_area if not ver_todos else 'todos'}",
+                help=(
+                    "Muestra los productos que ya se mueven en el área elegida "
+                    "y los productos nuevos sin movimientos. Marca «Ver todos "
+                    "los productos» para elegir uno de otra área."
+                ),
+            )
+            st.checkbox(
+                "Ver todos los productos",
+                key="mov_ver_todos",
+                disabled=id_area is None,
             )
 
         id_tipo = int(tipo_elegido.get("id_tipo_movimiento"))

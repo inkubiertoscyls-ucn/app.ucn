@@ -13,7 +13,13 @@ import math
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
-from core.eventos import TIPOS_EVENTO, tipos_evento_texto
+from core.eventos import (
+    TIPOS_EVENTO,
+    clave_artista,
+    limpiar_artista,
+    resolver_artista,
+    tipos_evento_texto,
+)
 from core.exceptions import NotFoundError, ValidationError
 from repositories.eventos import EventosRepository
 
@@ -51,6 +57,7 @@ class EventosService:
     def registrar_evento(self, data: Dict) -> Dict:
         """Registra un evento. No crea ventas, movimientos ni relaciones."""
         datos = self._normalizar_datos(data, crear=True)
+        self._unificar_artista(datos)
         self._validar_evento(datos)
         datos.setdefault("activo", True)
         return self.repo.create(datos)
@@ -64,6 +71,14 @@ class EventosService:
         cambios = self._normalizar_datos(data, crear=False)
         if not cambios:
             raise ValidationError("No hay cambios para guardar")
+        # Si solo se corrige cómo se escribe el mismo artista (mayúsculas,
+        # tildes), se respeta la corrección; si no, se usa la forma existente.
+        if clave_artista(cambios.get("nombre_artista")) != clave_artista(
+            evento.get("nombre_artista")
+        ):
+            self._unificar_artista(cambios, exclude_id=int(evento["id_evento"]))
+        elif "nombre_artista" in cambios:
+            cambios["nombre_artista"] = limpiar_artista(cambios["nombre_artista"])
 
         combinado = {**evento, **cambios}
         self._validar_evento(combinado)
@@ -100,6 +115,31 @@ class EventosService:
     def fechas_actividad(self) -> Dict[int, Dict[str, str]]:
         """Fechas derivadas de ventas y movimientos ya vinculados."""
         return self.repo.fechas_actividad()
+
+    def _unificar_artista(
+        self, datos: Dict, *, exclude_id: Optional[int] = None
+    ) -> None:
+        """Usa la forma ya registrada del artista si es la misma persona.
+
+        "juan perez", "Juan  Pérez" y "JUAN PEREZ" se guardan con la forma que
+        ya existe en el catálogo, para que sus visitas queden correlacionadas.
+        """
+        if "nombre_artista" not in datos:
+            return
+        nombre = limpiar_artista(datos.get("nombre_artista"))
+        if not nombre:
+            datos["nombre_artista"] = ""
+            return
+        existentes = []
+        for fila in self.repo.get_all() or []:
+            try:
+                identificador = int(fila.get("id_evento"))
+            except (TypeError, ValueError):
+                identificador = None
+            if exclude_id is not None and identificador == exclude_id:
+                continue
+            existentes.append(fila.get("nombre_artista"))
+        datos["nombre_artista"] = resolver_artista(nombre, existentes)
 
     def _normalizar_datos(self, data: Dict, *, crear: bool) -> Dict:
         if not isinstance(data, dict):

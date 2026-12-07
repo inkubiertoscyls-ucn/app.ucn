@@ -13,7 +13,12 @@ from typing import Any, Dict, List, Optional
 
 import streamlit as st
 
-from core.eventos import TIPOS_EVENTO, tipos_evento_texto
+from core.eventos import (
+    TIPOS_EVENTO,
+    clave_artista,
+    nombres_canonicos_artista,
+    tipos_evento_texto,
+)
 from core.exceptions import AuthorizationError
 from core.tiempo import hoy_chile
 from data.errors import ESQUEMA, ErrorDatos
@@ -147,17 +152,29 @@ def filtrar_eventos(
     return sorted(resultado, key=_orden)
 
 
+def artistas_registrados(eventos: List[Dict[str, Any]]) -> List[str]:
+    """Artistas distintos del catálogo (sin duplicar por mayúsculas/tildes)."""
+    canonicos = nombres_canonicos_artista(
+        fila.get("nombre_artista") for fila in eventos
+    )
+    return sorted(canonicos.values(), key=lambda nombre: (clave_artista(nombre), nombre))
+
+
 def agrupar_artistas(eventos: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Agrupa los eventos por `nombre_artista` para la vista derivada.
 
     Incluye la última presentación ya realizada y la próxima programada.
     """
     hoy = hoy_chile().isoformat()
+    canonicos = nombres_canonicos_artista(
+        fila.get("nombre_artista") for fila in eventos
+    )
     grupos: Dict[str, Dict[str, Any]] = {}
     for fila in eventos:
-        artista = _artista(fila)
+        clave = clave_artista(fila.get("nombre_artista"))
+        artista = canonicos.get(clave, SIN_ARTISTA)
         grupo = grupos.setdefault(
-            artista,
+            clave,
             {
                 "artista": artista,
                 "eventos": 0,
@@ -218,7 +235,9 @@ def _metricas(eventos: List[Dict[str, Any]]) -> None:
     total = len(eventos)
     activos = sum(1 for fila in eventos if fila.get("activo"))
     inactivos = total - activos
-    artistas = len({_artista(fila) for fila in eventos} - {SIN_ARTISTA})
+    artistas = len(
+        {clave_artista(fila.get("nombre_artista")) for fila in eventos} - {""}
+    )
 
     metric_grid(
         [
@@ -353,13 +372,31 @@ def _formulario_evento(
                     "evento con el mismo nombre se advierte, pero no se bloquea."
                 ),
             )
-            artista = st.text_input(
-                "Artista",
-                value=str(evento.get("nombre_artista") or "") if evento else "",
-                max_chars=150,
-                key=f"{clave}_artista",
-                help="Opcional. El artista se guarda como parte del evento.",
+            opciones_artista = artistas_registrados(eventos)
+            artista_actual = (
+                str(evento.get("nombre_artista") or "").strip() if evento else ""
             )
+            if artista_actual and artista_actual not in opciones_artista:
+                opciones_artista = [artista_actual] + opciones_artista
+            artista = st.selectbox(
+                "Artista",
+                opciones_artista,
+                index=(
+                    opciones_artista.index(artista_actual)
+                    if artista_actual
+                    else None
+                ),
+                accept_new_options=True,
+                placeholder="Elige un artista o escribe uno nuevo",
+                key=f"{clave}_artista",
+                help=(
+                    "Opcional. Si el artista ya se presentó, elígelo de la lista "
+                    "para que sus visitas queden juntas. Si escribes un nombre "
+                    "que ya existe con otras mayúsculas o tildes, se guarda "
+                    "como el mismo artista."
+                ),
+            )
+            artista = str(artista or "").strip()
             fecha_evento = st.date_input(
                 "Fecha de presentación",
                 value=_fecha_como_date(evento.get("fecha_evento")) if evento else None,

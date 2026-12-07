@@ -197,6 +197,9 @@ def test_registrar_evento_guarda_la_fecha():
     servicio = EventosService.__new__(EventosService)
 
     class Repo:
+        def get_all(self):
+            return []
+
         def create(self, datos):
             self.creado = datos
             return datos

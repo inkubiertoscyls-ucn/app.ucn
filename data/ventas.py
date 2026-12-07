@@ -11,6 +11,7 @@ import math
 from datetime import date, datetime
 from typing import Any, Dict, Iterable, List, Optional
 
+from core.eventos import clave_artista, nombres_canonicos_artista
 from core.tiempo import hoy_chile
 from data.cache import cache_datos, limpiar_cache
 from data.catalogos import listar_eventos
@@ -657,10 +658,18 @@ def calcular_rentabilidad_artistas(
         else None
     )
 
+    # Un mismo artista escrito con otras mayúsculas, tildes o espacios se
+    # agrupa como una sola persona, mostrado con su forma más usada.
+    canonicos = nombres_canonicos_artista(
+        evento.get("nombre_artista") for evento in lista_eventos
+    )
     visitas: List[Dict[str, Any]] = []
     for evento in en_periodo:
         fecha = evento["_fecha"]
-        artista = str(evento.get("nombre_artista") or "").strip() or SIN_ARTISTA
+        artista = (
+            canonicos.get(clave_artista(evento.get("nombre_artista")))
+            or SIN_ARTISTA
+        )
         costo_artista = _monto(evento.get("costo_artista")) or 0.0
         compartido = eventos_por_fecha.get(fecha, 1)
         parte = 1 / compartido

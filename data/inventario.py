@@ -89,6 +89,24 @@ def resumen_movimientos_por_producto_area(
     }
 
 
+def productos_por_area(
+    *,
+    usuario: Optional[Dict[str, Any]] = None,
+) -> Dict[int, set]:
+    """Ids de producto con movimientos en cada área: {id_area: {id_producto}}.
+
+    `dim_producto` no tiene área, así que el área de un producto se deduce de
+    su historial. Solo entrega ids (no stock), por eso no se filtra por el
+    área del operario: se necesita saber qué productos aún no tienen
+    movimientos en ninguna área.
+    """
+    exigir_sesion(usuario)
+    resultado: Dict[int, set] = {}
+    for id_producto, id_area in _resumen_snapshot():
+        resultado.setdefault(int(id_area), set()).add(int(id_producto))
+    return resultado
+
+
 def _resolver_area_consulta(
     id_area: Optional[int],
     usuario: Optional[Dict[str, Any]],
