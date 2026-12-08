@@ -384,6 +384,32 @@ class FudoImportService:
                 )
         return mapeo
 
+    def verificar_columnas_mapeadas(
+        self, columnas_archivo: Iterable[Any], mapeo: Dict[str, str]
+    ) -> None:
+        """Bloquea si el mapeo apunta a columnas que el archivo ya no tiene."""
+        presentes = {str(columna) for columna in columnas_archivo}
+        faltantes = [
+            (origen, destino)
+            for origen, destino in (mapeo or {}).items()
+            if str(origen) not in presentes
+        ]
+        if not faltantes:
+            return
+        detalle = "; ".join(
+            f"«{origen}» (asignada a {CAMPOS_DESTINO.get(destino, destino)})"
+            for origen, destino in faltantes
+        )
+        plural = len(faltantes) > 1
+        raise ValidationError(
+            "No se puede importar: "
+            + ("las columnas " if plural else "la columna ")
+            + detalle
+            + (" no existen" if plural else " no existe")
+            + " en el archivo. Puede haberse eliminado o cambiado de nombre. "
+            "Vuelve a seleccionar las columnas. No se guardó ninguna venta."
+        )
+
     def previsualizar_importacion(
         self,
         file_path: str,
@@ -395,6 +421,7 @@ class FudoImportService:
             df = self.leer_hoja(file_path, sheet_name)
             if mapeo_columnas:
                 mapeo = self.normalizar_mapeo(mapeo_columnas)
+                self.verificar_columnas_mapeadas(df.columns, mapeo)
                 df_mapeado = self._renombrar(df, mapeo)
             else:
                 df_mapeado = df.copy()
@@ -458,6 +485,7 @@ class FudoImportService:
     ) -> Dict[str, Any]:
         """Valida cada fila y clasifica válidos, errores y duplicados."""
         mapeo = self.normalizar_mapeo(mapeo)
+        self.verificar_columnas_mapeadas(df.columns, mapeo)
         existentes = {
             str(hash_registro)
             for hash_registro in (hashes_existentes or [])

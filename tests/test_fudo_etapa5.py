@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 import pandas as pd
 import pytest
 
-from core.exceptions import AuthorizationError
+from core.exceptions import AuthorizationError, ValidationError
 from data.errors import ErrorDatos
 from data.fudo import (
     archivo_temporal,
@@ -163,18 +163,38 @@ def test_monto_chileno_y_total_con_separadores(servicio):
                 "Total": "1.500",
                 "Cantidad": "",
                 "Producto": "A",
+                "ID Venta": "V1",
             },
             {
                 "Fecha": "10-01-2026",
                 "Total": "$12.345,50",
                 "Cantidad": "",
                 "Producto": "B",
+                "ID Venta": "V2",
             },
         ]
     )
     resultado = servicio.analizar_dataframe(df, MAPEO)
     totales = [fila["total"] for fila in resultado["filas"]]
     assert totales == [1500.0, 12345.5]
+
+
+def test_columna_mapeada_eliminada_bloquea_con_aviso_claro(servicio):
+    df = _df().drop(columns=["Fecha"])
+    with pytest.raises(ValidationError) as error:
+        servicio.analizar_dataframe(df, MAPEO)
+    mensaje = str(error.value)
+    assert "«Fecha»" in mensaje
+    assert "Fecha de venta" in mensaje
+    assert "no existe" in mensaje
+
+
+def test_columna_mapeada_renombrada_bloquea_previsualizacion(tmp_path, servicio):
+    ruta = tmp_path / "ventas.csv"
+    ruta.write_bytes(CSV_VALIDO.replace(b"ID Venta", b"ID Vnta"))
+    with pytest.raises(ValidationError) as error:
+        servicio.previsualizar_importacion(str(ruta), None, MAPEO)
+    assert "«ID Venta»" in str(error.value)
 
 
 def test_mapeo_requiere_campos_obligatorios(servicio):

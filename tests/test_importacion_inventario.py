@@ -312,6 +312,7 @@ def test_columnas_opcionales_faltantes_se_informan():
         "Fecha",
         "Producto",
         "Área",
+        "Tipo de movimiento",
         "Cantidad",
         "Costo unitario (CLP)",
         "Proveedor",
@@ -319,7 +320,7 @@ def test_columnas_opcionales_faltantes_se_informan():
 
     resultado = servicio.analizar(
         _archivo(
-            [["03/11/2026", "Aceitunas verdes", "Bodega", 12, 1500, "Ana"]],
+            [["03/11/2026", "Aceitunas verdes", "Bodega", "Entrada", 12, 1500, "Ana"]],
             encabezados,
         ),
         "movimientos.xlsx",
@@ -329,20 +330,52 @@ def test_columnas_opcionales_faltantes_se_informan():
     texto = " ".join(resultado["advertencias_generales"]).lower()
     assert "documento" not in texto
     assert "observación" in texto
-    assert "tipo de movimiento" in texto
+    assert "no se reconocieron" not in texto
 
 
-def test_tipo_movimiento_faltante_usa_entrada_por_defecto():
+def test_tipo_movimiento_faltante_bloquea_el_archivo():
     servicio, movimientos = _servicio()
     encabezados = ["Fecha", "Producto", "Área", "Cantidad", "Costo unitario (CLP)"]
     fila = ["03/11/2026", "Aceitunas verdes", "Bodega", 4, 1200]
 
-    resultado = servicio.importar(
-        _archivo([fila], encabezados), "movimientos.xlsx", "123456789", confirmado=True
-    )
+    with pytest.raises(ValidationError) as error:
+        servicio.importar(
+            _archivo([fila], encabezados),
+            "movimientos.xlsx",
+            "123456789",
+            confirmado=True,
+        )
 
-    assert resultado["importados"] == 1
-    assert movimientos.payloads[0]["id_tipo_movimiento"] == 1
+    mensaje = str(error.value)
+    assert "falta la columna «Tipo de movimiento»" in mensaje
+    assert "No se guardó ningún movimiento" in mensaje
+    assert movimientos.payloads is None
+
+
+def test_tipo_movimiento_mal_escrito_bloquea_y_se_nombra():
+    servicio, movimientos = _servicio()
+    encabezados = ["Fecha", "Producto", "Área", "Tipo de movimeinto", "Cantidad"]
+    fila = ["03/11/2026", "Aceitunas verdes", "Bodega", "Salida", 4]
+
+    with pytest.raises(ValidationError) as error:
+        servicio.analizar(_archivo([fila], encabezados), "movimientos.xlsx")
+
+    mensaje = str(error.value)
+    assert "«Tipo de movimiento»" in mensaje
+    assert "«Tipo de movimeinto»" in mensaje
+    assert movimientos.payloads is None
+
+
+def test_columna_opcional_mal_escrita_se_avisa():
+    servicio, _ = _servicio()
+    encabezados = ["Fecha", "Producto", "Área", "Tipo de movimiento", "Cantidad", "Proveedr"]
+    fila = ["03/11/2026", "Aceitunas verdes", "Bodega", "Entrada", 4, "Ana"]
+
+    resultado = servicio.analizar(_archivo([fila], encabezados), "movimientos.xlsx")
+
+    texto = " ".join(resultado["advertencias_generales"])
+    assert "no se reconocieron" in texto
+    assert "«Proveedr»" in texto
 
 
 @pytest.mark.parametrize(

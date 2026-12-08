@@ -61,9 +61,8 @@ COLUMNAS = (
     "proveedor",
     "observacion",
 )
-COLUMNAS_OBLIGATORIAS = ("fecha", "producto", "area", "cantidad")
+COLUMNAS_OBLIGATORIAS = ("fecha", "producto", "area", "tipo_movimiento", "cantidad")
 COLUMNAS_OPCIONALES = (
-    "tipo_movimiento",
     "costo_unitario",
     "proveedor",
     "observacion",
@@ -419,9 +418,10 @@ class ImportacionInventarioService:
             ),
             (
                 "tipo_movimiento",
-                "No",
+                "Sí (columna)",
                 "Nombre exacto del catálogo",
-                "Entrada, Salida, Merma, Ajuste positivo o Ajuste negativo. Si falta, se usa Entrada.",
+                "Entrada, Salida, Merma, Ajuste positivo o Ajuste negativo. "
+                "La columna es obligatoria; si una celda queda vacía se usa Entrada.",
             ),
             (
                 "cantidad",
@@ -564,14 +564,37 @@ class ImportacionInventarioService:
                 indices[campo] = indice
         return indices
 
-    def _buscar_encabezado(self, hoja) -> Tuple[Optional[int], Dict[str, int]]:
+    def _buscar_encabezado(
+        self, hoja
+    ) -> Tuple[Optional[int], Dict[str, int], Optional[Tuple[int, Dict[str, int], List[str]]]]:
+        """Busca la fila de encabezados en las primeras 10 filas.
+
+        Devuelve (fila, índices, mejor_candidato). Si no hay una fila completa,
+        `mejor_candidato` es la fila con más columnas obligatorias reconocidas,
+        con sus índices y los encabezados que no se reconocieron, para poder
+        explicar qué falta.
+        """
+        mejor: Optional[Tuple[int, Dict[str, int], List[str]]] = None
+        mejor_puntaje = 0
         for numero, valores in enumerate(
             hoja.iter_rows(min_row=1, max_row=10, values_only=True), start=1
         ):
             indices = self._mapear_encabezado(valores)
             if all(campo in indices for campo in COLUMNAS_OBLIGATORIAS):
-                return numero, indices
-        return None, {}
+                return numero, indices, None
+            puntaje = sum(1 for campo in COLUMNAS_OBLIGATORIAS if campo in indices)
+            if puntaje > mejor_puntaje:
+                mejor_puntaje = puntaje
+                mejor = (numero, indices, self._no_reconocidos(valores))
+        return None, {}, mejor
+
+    def _no_reconocidos(self, valores: Iterable[Any]) -> List[str]:
+        """Encabezados con texto que no coinciden con ninguna columna conocida."""
+        return [
+            _texto(valor)
+            for valor in (valores or ())
+            if not _vacio(valor) and _clave_columna(valor) not in _CAMPO_POR_ALIAS
+        ]
 
     def _leer_hoja(
         self, contenido: bytes
@@ -599,31 +622,51 @@ class ImportacionInventarioService:
         nombre_hoja = ""
         fila_encabezado = None
         indices: Dict[str, int] = {}
+        mejor_candidato = None
+        mejor_puntaje = 0
         for nombre in ordenadas:
             if nombre not in libro.sheetnames:
                 continue
             candidata = libro[nombre]
-            numero, encontrados = self._buscar_encabezado(candidata)
+            numero, encontrados, parcial = self._buscar_encabezado(candidata)
             if numero is not None:
                 hoja = candidata
                 nombre_hoja = nombre
                 fila_encabezado = numero
                 indices = encontrados
                 break
+            if parcial is not None:
+                puntaje = sum(
+                    1 for campo in COLUMNAS_OBLIGATORIAS if campo in parcial[1]
+                )
+                if puntaje > mejor_puntaje:
+                    mejor_puntaje = puntaje
+                    mejor_candidato = (nombre, parcial)
 
         if hoja is None or fila_encabezado is None:
             libro.close()
-            raise ValidationError(
-                "No se encontró una hoja con las columnas mínimas de "
-                "movimientos (fecha, producto, área y cantidad). Descarga la "
-                "plantilla o usa la hoja «Movimientos_Registrados_App»."
-            )
+            raise ValidationError(self._mensaje_columnas_faltantes(mejor_candidato))
+
+        encabezado = next(
+            hoja.iter_rows(
+                min_row=fila_encabezado, max_row=fila_encabezado, values_only=True
+            ),
+            (),
+        )
+        no_reconocidos = self._no_reconocidos(encabezado)
 
         columnas_faltantes = [
             campo for campo in COLUMNAS_OPCIONALES if campo not in indices
         ]
 
         advertencias: List[str] = []
+        if no_reconocidos:
+            advertencias.append(
+                "Estas columnas no se reconocieron y se ignorarán: "
+                + ", ".join(f"«{nombre}»" for nombre in no_reconocidos)
+                + ". Si alguna está mal escrita, corrige el encabezado y vuelve "
+                "a cargar el archivo."
+            )
         for campo, mensaje in _COLUMNAS_IGNORADAS.items():
             if campo in indices:
                 advertencias.append(mensaje)
@@ -654,6 +697,41 @@ class ImportacionInventarioService:
         while filas and filas[-1]["vacia"]:
             filas.pop()
         return filas, list(indices), columnas_faltantes, advertencias, nombre_hoja
+
+    def _mensaje_columnas_faltantes(self, candidato) -> str:
+        """Explica qué columnas obligatorias faltan y qué encabezados sobran."""
+        if candidato is None:
+            return (
+                "No se puede importar: no se encontró una hoja con las columnas "
+                "obligatorias (Fecha, Producto, Área, Tipo de movimiento y "
+                "Cantidad). Descarga la plantilla o usa la hoja "
+                "«Movimientos_Registrados_App». No se guardó ningún movimiento."
+            )
+        nombre_hoja, (_fila, indices, no_reconocidos) = candidato
+        faltantes = [
+            ETIQUETAS_COLUMNA[campo]
+            for campo in COLUMNAS_OBLIGATORIAS
+            if campo not in indices
+        ]
+        if len(faltantes) == 1:
+            mensaje = f"No se puede importar: falta la columna «{faltantes[0]}»"
+        else:
+            mensaje = "No se puede importar: faltan las columnas " + ", ".join(
+                f"«{nombre}»" for nombre in faltantes
+            )
+        mensaje += f" en la hoja «{nombre_hoja}»."
+        if no_reconocidos:
+            mensaje += (
+                " Encabezados no reconocidos en el archivo: "
+                + ", ".join(f"«{nombre}»" for nombre in no_reconocidos)
+                + "."
+            )
+        mensaje += (
+            " Revisa que la columna no se haya eliminado y que el nombre esté "
+            "bien escrito, o descarga la plantilla nuevamente. No se guardó "
+            "ningún movimiento."
+        )
+        return mensaje
 
     def _catalogos(self) -> Dict[str, Any]:
         productos = self.productos_repo.get_all(None) or []
@@ -874,18 +952,11 @@ class ImportacionInventarioService:
 
         errores_generales: List[str] = list(advertencias_columnas)
         for campo in columnas_faltantes:
-            if campo == "tipo_movimiento":
-                errores_generales.append(
-                    "El archivo no incluye la columna «Tipo de movimiento»: "
-                    "las filas se registrarán como Entrada. Agrega la columna "
-                    "para importar salidas, mermas o ajustes."
-                )
-            else:
-                errores_generales.append(
-                    f"El archivo no incluye la columna «{ETIQUETAS_COLUMNA[campo]}»: "
-                    "ese dato no se guardará. Si lo necesitas, agrega la columna y "
-                    "vuelve a cargar el archivo."
-                )
+            errores_generales.append(
+                f"El archivo no incluye la columna «{ETIQUETAS_COLUMNA[campo]}»: "
+                "ese dato no se guardará. Si lo necesitas, agrega la columna y "
+                "vuelve a cargar el archivo."
+            )
 
         if len(filas_crudas) > MAX_FILAS:
             raise ValidationError(
