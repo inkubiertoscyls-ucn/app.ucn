@@ -472,13 +472,15 @@ def _solicitudes_pendientes(
         )
 
         anchos = [2.2, 1.4, 1.4, 1.2, 2.2]
-        cabecera = st.columns(anchos, vertical_alignment="bottom")
-        for columna, titulo in zip(
-            cabecera, ["Operario", "RUT", "Área solicitada", "Solicitud", "Acción"]
-        ):
-            columna.markdown(
-                f'<div class="ink-pend-head">{titulo}</div>', unsafe_allow_html=True
-            )
+        # La cabecera se oculta en el celular, donde las columnas se apilan.
+        with st.container(key="ink-pend-cabecera"):
+            cabecera = st.columns(anchos, vertical_alignment="bottom")
+            for columna, titulo in zip(
+                cabecera, ["Operario", "RUT", "Área solicitada", "Solicitud", "Acción"]
+            ):
+                columna.markdown(
+                    f'<div class="ink-pend-head">{titulo}</div>', unsafe_allow_html=True
+                )
 
         por_rechazar = st.session_state.get("usr_rechazar")
         for fila in pendientes:

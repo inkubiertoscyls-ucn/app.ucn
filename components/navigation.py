@@ -18,6 +18,23 @@ PAGE_ALIASES = {
     "historial": "movimientos",
 }
 
+# En el celular el menú se abre encima del contenido y Streamlit no lo cierra
+# al elegir una pantalla: este script lo cierra después de navegar. En pantallas
+# anchas (768px o más, el corte que usa Streamlit) el menú queda como está.
+_CERRAR_MENU_MOVIL = """
+<script>
+(function () {
+  if (window.innerWidth >= 768) return;
+  var intentos = 0;
+  (function cerrar() {
+    var boton = document.querySelector('[data-testid="stSidebarCollapseButton"] button');
+    if (boton) { boton.click(); return; }
+    if (++intentos < 20) setTimeout(cerrar, 100);
+  })();
+})();
+</script>
+"""
+
 
 def _nav_button(label: str, page: str, active: bool) -> None:
     if st.sidebar.button(
@@ -29,6 +46,7 @@ def _nav_button(label: str, page: str, active: bool) -> None:
         if page == "fudo":
             st.session_state["gestion_ventas_seccion"] = "inicio"
         st.session_state.page = page
+        st.session_state["_ink_cerrar_menu"] = True
         st.rerun()
 
 
@@ -54,6 +72,10 @@ def sidebar_navigation() -> None:
     rol = user.get("rol")
     page = st.session_state.get("page", "inicio")
     active_page = PAGE_ALIASES.get(page, page)
+
+    if st.session_state.pop("_ink_cerrar_menu", False):
+        with st.container(key="ink-js"):
+            st.html(_CERRAR_MENU_MOVIL, unsafe_allow_javascript=True)
 
     with st.sidebar:
         st.markdown(

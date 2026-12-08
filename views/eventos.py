@@ -387,7 +387,7 @@ def _formulario_evento(
                     else None
                 ),
                 accept_new_options=True,
-                placeholder="Elige un artista o escribe uno nuevo",
+                placeholder="Elige de la lista o escribe un artista nuevo",
                 key=f"{clave}_artista",
                 help=(
                     "Opcional. Si el artista ya se presentó, elígelo de la lista "
@@ -395,6 +395,10 @@ def _formulario_evento(
                     "que ya existe con otras mayúsculas o tildes, se guarda "
                     "como el mismo artista."
                 ),
+            )
+            st.caption(
+                "¿No está en la lista? Escribe su nombre y elige la opción "
+                "«Add: nombre» para registrar un artista nuevo."
             )
             artista = str(artista or "").strip()
             fecha_evento = st.date_input(
@@ -615,9 +619,9 @@ def _vista_artistas(
     )
 
     st.caption(
-        "Vista derivada de `nombre_artista`. No existe una tabla separada de "
-        "artistas: agrupar aquí no modifica el catálogo. La fila «Sin artista» "
-        "agrupa los eventos que no tienen un nombre asignado."
+        "Resumen de los artistas según los eventos registrados. Cada visita "
+        "de un artista es un evento con su propia fecha y costo. La fila "
+        "«Sin artista» agrupa los eventos que no tienen un artista asignado."
     )
 
     if not artistas:

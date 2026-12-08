@@ -66,13 +66,42 @@ CSS = """
         visibility: hidden;
     }
 
-    [data-testid="stHeader"] {
-        background: transparent;
+    .stApp [data-testid="stHeader"] {
+        background: transparent !important;
         height: 2.25rem;
     }
 
-    [data-testid="stToolbar"],
+    /* Se ocultan las acciones de Streamlit, pero no la barra completa: en ella
+       vive el botón que abre el menú lateral, el único acceso a la navegación
+       en el celular (allí el menú parte cerrado). */
+    [data-testid="stToolbarActions"],
+    [data-testid="stMainMenu"],
+    [data-testid="stAppDeployButton"],
+    [data-testid="stStatusWidget"],
     [data-testid="stDecoration"] {
+        display: none;
+    }
+
+    [data-testid="stExpandSidebarButton"] {
+        background: var(--ink-sidebar);
+        border-radius: 8px;
+        width: 2.4rem;
+        height: 2.4rem;
+        box-shadow: 0 2px 8px rgba(14, 14, 15, 0.18);
+    }
+
+    [data-testid="stExpandSidebarButton"] span {
+        color: #FFFFFF !important;
+    }
+
+    /* Con el menú cerrado, el botón para abrirlo ocupa la esquina superior:
+       se baja el contenido para que no lo tape. */
+    .stApp:has([data-testid="stExpandSidebarButton"]) .block-container {
+        padding-top: 4.25rem;
+    }
+
+    /* Contenedor oculto para scripts de comportamiento (cerrar el menú). */
+    .st-key-ink-js {
         display: none;
     }
 
@@ -1259,6 +1288,133 @@ CSS = """
             flex-direction: column;
             gap: 0.35rem;
         }
+    }
+    /* ---------------------------------------------------------------
+       Celular y tablet
+       Va al final para que gane sobre las reglas de escritorio de igual
+       especificidad (por ejemplo .ink-metrics--4).
+       --------------------------------------------------------------- */
+    @media (max-width: 1100px) {
+        .ink-metrics--4 {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @media (max-width: 768px) {
+        /* Con letra menor a 16px, Safari en iPhone hace zoom al escribir. */
+        [data-baseweb="input"] input,
+        [data-baseweb="textarea"] textarea,
+        [data-baseweb="select"] input,
+        [data-baseweb="select"] > div {
+            font-size: 16px !important;
+        }
+
+        /* Fondo sólido para que el botón del menú no flote sobre el texto
+           (solo con sesión iniciada: en el login no hay botón que proteger). */
+        .stApp:has([data-testid="stExpandSidebarButton"]) [data-testid="stHeader"] {
+            background: var(--ink-canvas) !important;
+        }
+
+        [data-testid="stSidebar"] .stButton > button {
+            min-height: 2.8rem;
+            font-size: 0.95rem;
+        }
+
+        [data-testid="stSidebar"] .stButton > button p {
+            font-size: 0.95rem;
+        }
+    }
+
+    @media (max-width: 640px) {
+        .block-container {
+            padding: 1rem 0.85rem 2.5rem 0.85rem;
+        }
+
+        .stApp:has([data-testid="stExpandSidebarButton"]) .block-container {
+            padding-top: 4.25rem;
+        }
+
+        h1,
+        .ink-page-head .ink-page-title,
+        .ink-hero .ink-hero-title {
+            font-size: 1.45rem;
+        }
+
+        h2 { font-size: 1.12rem; }
+
+        .ink-page-head { margin-bottom: 1rem; }
+        .ink-page-subtitle,
+        .ink-hero-subtitle { font-size: 0.86rem; }
+
+        .ink-hero {
+            min-height: 0;
+            flex-direction: column;
+            align-items: flex-start;
+            padding: 1.2rem;
+        }
+
+        .ink-topbar {
+            padding-bottom: 0.7rem;
+            margin-bottom: 1rem;
+        }
+
+        .ink-topbar-right {
+            flex-wrap: wrap;
+            gap: 0.4rem;
+        }
+
+        /* Indicadores en una sola columna, más compactos. */
+        .ink-metrics,
+        .ink-metrics--2,
+        .ink-metrics--3,
+        .ink-metrics--4 {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 0.6rem;
+        }
+
+        .ink-metric { padding: 0.75rem 0.9rem 0.8rem 0.9rem; }
+        .ink-metric-value { font-size: 1.45rem; overflow-wrap: anywhere; }
+        .ink-panel { padding: 0.95rem 1rem; }
+        .ink-panel-value { font-size: 1.5rem; overflow-wrap: anywhere; }
+
+        .ink-table { font-size: 0.78rem; }
+        .ink-table th,
+        .ink-table td { padding: 0.6rem 0.7rem; }
+
+        [data-testid="stForm"] { padding: 1rem 0.9rem; }
+
+        [class*="st-key-ink-filtros-"] { padding: 0.75rem 0.8rem 0.3rem 0.8rem; }
+
+        /* En la barra de acciones, las columnas de relleno quedan vacías al
+           apilarse: se ocultan para no dejar huecos. */
+        [class*="st-key-ink-acciones-"] [data-testid="stColumn"]:not(:has(button)) {
+            display: none;
+        }
+
+        /* La cabecera de la tabla de solicitudes no sirve con las filas
+           apiladas: cada fila se lee como una ficha. */
+        .st-key-ink-pend-cabecera { display: none; }
+
+        .ink-bienvenida { padding: 1.2rem 1.25rem; }
+        .ink-bienvenida-saludo { font-size: 1.35rem; }
+        .ink-bienvenida-fecha { font-size: 0.92rem; }
+
+        .ink-fichas { grid-template-columns: minmax(0, 1fr); }
+        .ink-ficha-pct { font-size: 1.7rem; }
+
+        /* Login: la portada se reduce para que el formulario quede a la vista. */
+        .ink-login-wrap { padding-top: 0; }
+        .ink-login-brand {
+            min-height: 0;
+            padding: 1.4rem 1.3rem;
+        }
+        .ink-login-logo { max-width: 170px; }
+        .ink-login-tagline { font-size: 0.92rem; max-width: none; }
+        .ink-login-brand-rule,
+        .ink-login-brand-copy,
+        .ink-login-brand-foot { display: none; }
+        .ink-login-title { font-size: 1.6rem; }
+        .ink-login-subtitle { margin-bottom: 1rem; }
     }
 </style>
 """
