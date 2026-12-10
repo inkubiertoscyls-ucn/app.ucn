@@ -29,6 +29,13 @@
 - `005_enable_rls.sql` activa RLS en todas las tablas: la clave pública deja de
   tener acceso a los datos. Configurar la clave secreta **antes** de ejecutarla.
 
+## Facturas de compra (009_add_dim_factura.sql) — PENDIENTE DE EJECUTAR
+- Crea `dim_factura` (folio, proveedor, fecha, neto, IVA, total) con folio único
+  por proveedor y tipo de documento.
+- Agrega `hecho_inventario.id_factura` (opcional) para ligar cada entrada a su factura.
+- Es necesaria para la vista «Ingresar factura» de Movimientos. Sin ella, esa vista
+  avisa que falta la migración y el resto de la app sigue funcionando igual.
+
 ## Notas
 - Si hay tablas/columnas faltantes, crear migración incremental
 - No eliminar tablas o datos existentes

@@ -33,6 +33,7 @@ from ui.format import (
 )
 from ui.layout import page_header, status_badge
 from views.importacion_inventario import render_importacion_inventario
+from views.factura import render_factura
 
 TONOS_TIPO = {
     "entrada": "green",
@@ -578,10 +579,12 @@ def _render_historial(
 
 
 VISTA_IMPORTAR = "Importar movimientos (Excel)"
+VISTA_FACTURA = "Ingresar factura"
 VISTA_REGISTRAR = "Registrar movimiento manual"
 VISTA_HISTORIAL = "Historial"
 VISTAS = {
     VISTA_IMPORTAR: ":material/upload_file: Importar desde Excel",
+    VISTA_FACTURA: ":material/receipt_long: Ingresar factura",
     VISTA_REGISTRAR: ":material/edit_note: Registrar manual",
     VISTA_HISTORIAL: ":material/history: Historial",
 }
@@ -600,7 +603,7 @@ def render_movimientos() -> None:
 
     page_header(
         "Movimientos",
-        "Importa desde Excel o registra entradas, salidas, mermas y ajustes.",
+        "Importa desde Excel, ingresa facturas o registra entradas, salidas, mermas y ajustes.",
         scope=alcance,
     )
     _consumir_confirmacion()
@@ -637,6 +640,8 @@ def render_movimientos() -> None:
 
     if vista == VISTA_IMPORTAR:
         render_importacion_inventario(user)
+    elif vista == VISTA_FACTURA:
+        render_factura(user, productos, areas, es_admin)
     elif vista == VISTA_REGISTRAR:
         if es_admin and not areas:
             mostrar_vacio(

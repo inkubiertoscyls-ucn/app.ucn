@@ -47,6 +47,22 @@ inkubiertos/
 | `SUPABASE_KEY` | Clave pública (publishable / anon) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Clave secreta. La usa el servidor de Streamlit para conectarse; el navegador nunca la ve |
 | `SESSION_TIMEOUT_MINUTES` | Minutos de inactividad antes de cerrar la sesión (por defecto 60) |
+| `GEMINI_API_KEY` | Clave de Google Gemini para leer facturas desde una foto (opcional) |
+| `GEMINI_MODEL` | Modelo de Gemini (opcional, por defecto `gemini-flash-latest`) |
+
+## Facturas de compra
+En **Movimientos › Ingresar factura** se registra una compra completa:
+1. Se toma una foto (o se sube la imagen o el PDF) de la factura.
+2. Gemini lee el folio, el RUT del proveedor, la fecha, el neto, el IVA, el total y cada producto
+   con su cantidad y precio. La app revisa que los montos cuadren y sugiere el producto del
+   inventario que corresponde a cada línea.
+3. El usuario revisa y corrige los datos y guarda: se crea la factura en `dim_factura` y una
+   **entrada** de inventario por producto, ligada a ella (`hecho_inventario.id_factura`).
+
+Reglas: el folio es obligatorio y un proveedor no puede repetir el mismo número de factura; el
+proveedor debe estar registrado; las cantidades son enteras y el costo unitario es neto (sin IVA).
+Sin `GEMINI_API_KEY` la vista funciona igual con ingreso manual. Requiere ejecutar
+`db/migrations/009_add_dim_factura.sql` en Supabase.
 
 Con la clave secreta configurada, ejecutar `db/migrations/005_enable_rls.sql` en el SQL Editor
 de Supabase para bloquear el acceso de la clave pública a las tablas.

@@ -40,7 +40,13 @@ EXPECTED_SCHEMA = {
         "id_hecho_inventario", "id_fecha", "id_producto",
         "id_area", "id_tipo_movimiento", "rut_usuario",
         "rut_proveedor", "id_evento", "cantidad",
-        "costo_unitario", "observacion", "fecha_hora_registro"
+        "costo_unitario", "observacion", "fecha_hora_registro",
+        "id_factura"
+    ],
+    "dim_factura": [
+        "id_factura", "rut_proveedor", "numero_factura", "tipo_documento",
+        "fecha_emision", "monto_neto", "monto_iva", "monto_total",
+        "leida_con_ia", "datos_lectura", "rut_usuario", "fecha_hora_registro"
     ],
 }
 
