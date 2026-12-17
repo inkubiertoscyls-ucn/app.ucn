@@ -5,6 +5,7 @@ frontend usen exactamente la misma fórmula, sin duplicar lógica.
 """
 from __future__ import annotations
 
+import math
 import unicodedata
 from typing import Any, Dict, Iterable, Mapping, Tuple
 
@@ -136,3 +137,27 @@ def clasificar_stock(stock: Any, stock_minimo: Any) -> str:
     if actual < minimo:
         return "Bajo"
     return "Disponible"
+
+
+def _umbral(valor: Any) -> float:
+    """Mínimo o máximo configurado; 0 si falta o no es válido."""
+    try:
+        numero = float(valor)
+    except (TypeError, ValueError):
+        return 0.0
+    return numero if math.isfinite(numero) and numero > 0 else 0.0
+
+
+def supera_maximo(stock: Any, stock_maximo: Any) -> bool:
+    """True si el stock pasa el máximo. Un máximo 0 significa "sin máximo".
+
+    Es independiente de `clasificar_stock`: un producto puede estar
+    "Disponible" y a la vez sobre su máximo.
+    """
+    maximo = _umbral(stock_maximo)
+    return maximo > 0 and _umbral(stock) > maximo
+
+
+def sin_minimo(stock_minimo: Any) -> bool:
+    """True si el producto no tiene mínimo y, por lo tanto, no avisa a tiempo."""
+    return _umbral(stock_minimo) <= 0

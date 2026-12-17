@@ -101,7 +101,8 @@ CSS = """
     }
 
     /* Contenedor oculto para scripts de comportamiento (cerrar el menú). */
-    .st-key-ink-js {
+    .st-key-ink-js,
+    .st-key-ink-js-camara {
         display: none;
     }
 
@@ -1152,6 +1153,47 @@ CSS = """
         border-color: var(--ink-wine);
         background: #F3DEE4;
     }
+    /* Botón de Streamlit para cambiar de cámara: solo aparece en el teléfono
+       y por defecto es un ícono casi invisible sobre la imagen. */
+    [data-testid="stCameraInputSwitchButton"] {
+        mix-blend-mode: normal;
+        opacity: 1;
+    }
+    [data-testid="stCameraInputSwitchButton"] button {
+        min-height: 44px;
+        padding: 0.3rem 0.9rem;
+        background: rgba(17, 17, 19, 0.78);
+        border: 1px solid rgba(255, 255, 255, 0.55);
+        border-radius: 999px;
+        color: #FFFFFF;
+    }
+    [data-testid="stCameraInputSwitchButton"] button::after {
+        content: "Dar vuelta cámara";
+        margin-left: 0.4rem;
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: #FFFFFF;
+    }
+
+    /* Textos en español: Streamlit trae "Take Photo" y "Clear photo" fijos.
+       El de tomar la foto está dentro de la vista en vivo de la cámara. */
+    [data-testid="stCameraInputButton"] {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: center;
+        gap: 0.35rem;
+        font-size: 0;
+    }
+    [data-testid="stCameraInputButton"]::after {
+        content: "Borrar foto";
+        font-size: 1rem;
+        font-weight: 600;
+    }
+    [data-testid="stCameraInputWebcamComponent"] [data-testid="stCameraInputButton"]::after {
+        content: "Tomar foto";
+    }
+
     [data-testid="stFileUploaderDropzone"] button {
         border-radius: 8px;
         font-weight: 600;

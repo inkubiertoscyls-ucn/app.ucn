@@ -64,3 +64,16 @@ def area_operario(usuario: Optional[Dict[str, Any]] = None) -> Optional[str]:
             "Tu cuenta no tiene un área válida asignada. Contacta al administrador."
         )
     return area
+
+
+def exigir_lectura_documento(lectura: Optional[Dict[str, Any]]) -> None:
+    """Exige que el alta nazca de la foto o PDF de una boleta o factura.
+
+    Los productos y proveedores nuevos solo se crean desde esa pantalla.
+    `lectura` es la respuesta de la lectura automática del documento.
+    """
+    if not isinstance(lectura, dict) or not lectura:
+        raise AuthorizationError(
+            "Los productos y proveedores nuevos solo se registran desde la foto "
+            "de una boleta o factura, en Movimientos."
+        )

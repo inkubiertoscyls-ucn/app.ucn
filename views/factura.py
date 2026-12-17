@@ -2,9 +2,12 @@
 
 Flujo: 1) tomar o subir la foto (o PDF) de la factura; 2) la IA rellena folio,
 proveedor, fecha, montos y productos; 3) el usuario revisa, asocia cada línea
-a un producto del inventario y guarda. Al guardar se crea la factura y una
+a un producto del inventario (o lo registra, si es nuevo) y guarda. Al guardar se crea la factura y una
 entrada de inventario por producto, ligada a ella. También se puede ingresar
 todo a mano, sin IA.
+
+Es el único lugar donde se registran productos y proveedores nuevos, y solo
+cuando los datos vienen de leer la foto o el PDF (no al ingresar a mano).
 """
 from __future__ import annotations
 
@@ -23,16 +26,21 @@ from core.facturas import (
 from core.tiempo import hoy_chile
 from core.utils import formatear_rut
 from data.catalogos import area_id, listar_proveedores
-from data.errors import ESQUEMA, ErrorDatos
+from data.errors import DUPLICADO, ESQUEMA, ErrorDatos
 from data.facturas import factura_existente, registrar_factura
+from data.productos import listar_productos, registrar_producto
+from data.proveedores import registrar_proveedor
 from services.lector_facturas import (
     LectorFacturaError,
     leer_factura,
     lectura_disponible,
     tipo_archivo,
 )
+from ui.camara import camara_documento
 from ui.feedback import mostrar_error, mostrar_vacio
 from ui.format import area_visible, fmt_clp
+from views.productos import _categorias, _unidades
+from views.proveedores import aviso_telefono_repetido, campos_proveedor
 
 NO_INGRESAR = "— No ingresar esta línea —"
 COL_TEXTO = "Texto en la factura"
@@ -102,9 +110,10 @@ def _paso_foto() -> None:
     with st.container(border=True, key="ink-panel-fac-foto"):
         st.markdown(
             '<div class="ink-panel-head">'
-            '<div class="ink-panel-title">1 · Foto de la factura</div>'
+            '<div class="ink-panel-title">1 · Foto de la boleta o factura</div>'
             '<div class="ink-panel-desc">Toma una foto o sube la imagen o el PDF. '
-            "La IA completa los datos y tú los revisas antes de guardar.</div>"
+            "La IA completa los datos y tú los revisas antes de guardar. Aquí "
+            "también se registran los productos y proveedores nuevos.</div>"
             "</div>",
             unsafe_allow_html=True,
         )
@@ -124,7 +133,9 @@ def _paso_foto() -> None:
             key=f"fac_origen_{clave}",
         ) or "Subir archivo"
         if origen == "Usar la cámara":
-            archivo = st.camera_input("Foto de la factura", key=f"fac_camara_{clave}")
+            archivo = camara_documento(
+                "Foto de la boleta o factura", key=f"fac_camara_{clave}"
+            )
         else:
             archivo = st.file_uploader(
                 "Imagen o PDF de la factura",
@@ -161,6 +172,183 @@ def _paso_foto() -> None:
         st.rerun()
 
 
+# ── Altas desde la foto ───────────────────────────────────────────────────
+def _error_alta(exc: Exception, que: str) -> None:
+    mostrar_error(exc, prefijo=f"No se pudo registrar el {que}.")
+    if getattr(exc, "tipo", None) == DUPLICADO:
+        seccion = "Productos" if que == "producto" else "Proveedores"
+        st.caption(
+            "Si no aparece en la lista puede estar inactivo. Un administrador "
+            f"puede activarlo en Administración › {seccion}."
+        )
+
+
+def _alta_proveedor(
+    lectura: Dict[str, Any], proveedores: List[Dict[str, Any]], user: Dict[str, Any]
+) -> None:
+    """Registra el proveedor leído y lo deja elegido en la factura."""
+    with st.expander("Registrar este proveedor", expanded=True, icon=":material/person_add:"):
+        with st.form(key="fac_form_proveedor"):
+            datos = campos_proveedor(
+                "fac_prov_nuevo",
+                # El campo admite 12 caracteres: un RUT mal leído se recorta.
+                rut=(
+                    formatear_rut(lectura["rut_proveedor"])
+                    if lectura.get("rut_proveedor")
+                    else str(lectura.get("rut_proveedor_leido") or "")
+                )[:12],
+                nombre=str(lectura.get("razon_social") or "")[:150],
+            )
+            enviado = st.form_submit_button(
+                "Registrar proveedor", type="primary", width="stretch"
+            )
+    if not enviado:
+        return
+    try:
+        creado = registrar_proveedor(
+            datos, lectura=st.session_state.get("fac_raw"), usuario=user
+        )
+    except (ErrorDatos, AuthorizationError) as exc:
+        _error_alta(exc, "proveedor")
+        return
+    rut = rut_valido(creado.get("rut_proveedor") or datos["rut_proveedor"])
+    st.session_state["fac_lectura"] = {**lectura, "rut_proveedor": rut}
+    # Clave nueva: el selector vuelve a tomar su valor inicial, ya con el alta.
+    st.session_state["fac_version_prov"] = st.session_state.get("fac_version_prov", 0) + 1
+    aviso = aviso_telefono_repetido(datos["contacto_proveedor"], proveedores, str(rut))
+    st.session_state["fac_aviso"] = (
+        f"Proveedor «{datos['nombre_proveedor'].strip()}» registrado. {aviso}".strip()
+    )
+    st.rerun()
+
+
+def _alta_producto(tabla: pd.DataFrame, user: Dict[str, Any]) -> None:
+    """Registra como producto una línea sin asociar y la deja asociada."""
+    tabla = tabla.reset_index(drop=True)
+    pendientes = [
+        i for i, fila in tabla.iterrows()
+        if fila.get(COL_PRODUCTO) == NO_INGRESAR
+        and pd.notna(fila.get(COL_TEXTO))
+        and str(fila.get(COL_TEXTO)).strip()
+    ]
+    if not pendientes:
+        return
+    try:
+        catalogo = listar_productos(solo_activos=False)
+    except (ErrorDatos, AuthorizationError) as exc:
+        mostrar_error(exc, prefijo="No se pudo cargar el catálogo.")
+        return
+
+    with st.expander(
+        f"Registrar productos nuevos ({len(pendientes)} línea(s) sin asociar)",
+        expanded=True,
+        icon=":material/add_circle:",
+    ):
+        st.caption(
+            "Antes de registrar, revisa en la tabla que el producto no exista ya "
+            "con otro nombre."
+        )
+        version = st.session_state.get("fac_version_tabla", 0)
+        indice = st.selectbox(
+            "Línea de la boleta",
+            pendientes,
+            format_func=lambda i: f"{i + 1} · {tabla.at[i, COL_TEXTO]}",
+            key=f"fac_linea_nueva_{version}",
+        )
+        fila = tabla.loc[indice]
+        clave = f"fac_prod_nuevo_{version}_{indice}"
+        costo_linea = fila.get(COL_COSTO)
+        with st.form(key=f"{clave}_form"):
+            st.caption("Los campos con * son obligatorios.")
+            col_izquierda, col_derecha = st.columns(2, gap="large")
+            with col_izquierda:
+                nombre = st.text_input(
+                    "Nombre del producto *",
+                    value=str(fila[COL_TEXTO]).strip()[:150],
+                    max_chars=150,
+                    key=f"{clave}_nombre",
+                )
+                categoria = st.selectbox(
+                    "Categoría *",
+                    _categorias(catalogo),
+                    index=None,
+                    accept_new_options=True,
+                    placeholder="Elige o escribe una categoría",
+                    key=f"{clave}_categoria",
+                )
+                unidad = st.selectbox(
+                    "Unidad de medida *",
+                    _unidades(catalogo),
+                    index=None,
+                    accept_new_options=True,
+                    placeholder="Elige o escribe una unidad",
+                    key=f"{clave}_unidad",
+                )
+            with col_derecha:
+                costo = st.number_input(
+                    "Costo base por unidad (CLP)", min_value=0.0, step=100.0, format="%.2f",
+                    value=0.0 if pd.isna(costo_linea) else float(costo_linea),
+                    key=f"{clave}_costo",
+                )
+                minimo = st.number_input(
+                    "Stock mínimo", min_value=0.0, step=1.0, format="%.2f",
+                    key=f"{clave}_minimo",
+                    help="Con 0 el producto solo avisará cuando se agote.",
+                )
+                maximo = st.number_input(
+                    "Stock máximo", min_value=0.0, step=1.0, format="%.2f",
+                    key=f"{clave}_maximo",
+                    help="0 significa sin máximo configurado.",
+                )
+            st.caption(
+                "El costo, el mínimo, el máximo y la cantidad de la tabla van en la "
+                "unidad que elijas. Si es ml o gr, convierte también la cantidad y "
+                "el costo de la línea: 2 botellas de 750 ml son 1.500 ml."
+            )
+            enviado = st.form_submit_button(
+                "Registrar producto", type="primary", width="stretch"
+            )
+    if not enviado:
+        return
+    try:
+        creado = registrar_producto(
+            {
+                "nombre_producto": nombre,
+                "categoria": categoria or "",
+                "unidad_medida": unidad or "",
+                "costo_base": costo,
+                "stock_minimo": minimo,
+                "stock_maximo": maximo,
+            },
+            lectura=st.session_state.get("fac_raw"),
+            usuario=user,
+        )
+    except (ErrorDatos, AuthorizationError) as exc:
+        _error_alta(exc, "producto")
+        return
+    # La etiqueta del producto se conoce recién al recargar el catálogo.
+    st.session_state["fac_tabla"] = tabla
+    st.session_state["fac_asociar"] = (int(indice), int(creado["id_producto"]))
+    st.session_state["fac_version_tabla"] = version + 1
+    st.session_state["fac_aviso"] = (
+        f"Producto «{nombre.strip()}» registrado y asociado a la línea {indice + 1}."
+    )
+    st.rerun()
+
+
+def _asociar_producto_nuevo(etiquetas: Dict[str, int]) -> None:
+    """Deja el producto recién creado elegido en su línea de la tabla."""
+    pendiente = st.session_state.pop("fac_asociar", None)
+    if pendiente is None:
+        return
+    indice, id_producto = pendiente
+    etiqueta = next((e for e, i in etiquetas.items() if i == id_producto), None)
+    if etiqueta is not None:
+        tabla = st.session_state["fac_tabla"].copy()
+        tabla.at[indice, COL_PRODUCTO] = etiqueta
+        st.session_state["fac_tabla"] = tabla
+
+
 # ── Paso 2: revisión ──────────────────────────────────────────────────────
 def _paso_revision(
     user: Dict[str, Any],
@@ -189,6 +377,9 @@ def _paso_revision(
             + "</div></div>",
             unsafe_allow_html=True,
         )
+        aviso_alta = st.session_state.pop("fac_aviso", None)
+        if aviso_alta:
+            st.success(aviso_alta)
         for aviso in lectura.get("advertencias") or []:
             st.warning(aviso)
 
@@ -206,7 +397,7 @@ def _paso_revision(
                 index=indice,
                 placeholder="Selecciona el proveedor",
                 format_func=lambda p: f"{p.get('nombre_proveedor') or 'Sin nombre'} · {formatear_rut(p.get('rut_proveedor'))}",
-                key="fac_proveedor",
+                key=f"fac_proveedor_{st.session_state.get('fac_version_prov', 0)}",
             )
         with col_folio:
             numero = st.text_input("N° de factura (folio)", value=lectura.get("numero_factura") or "", key="fac_folio")
@@ -217,12 +408,20 @@ def _paso_revision(
                 index=list(TIPOS_DOCUMENTO).index(lectura.get("tipo_documento") or TIPOS_DOCUMENTO[0]),
                 key="fac_tipo",
             )
-        if indice is None and (lectura.get("rut_proveedor_leido") or lectura.get("razon_social")):
+        if leida_con_ia and proveedor is None:
+            st.info(
+                "El proveedor de la boleta no está registrado. Elígelo de la lista "
+                "o regístralo aquí."
+            )
+            _alta_proveedor(lectura, proveedores, user)
+        elif indice is None and proveedor is None and (
+            lectura.get("rut_proveedor_leido") or lectura.get("razon_social")
+        ):
             st.info(
                 "El proveedor de la factura "
                 f"({lectura.get('razon_social') or 'sin nombre'}, {lectura.get('rut_proveedor_leido') or 'sin RUT'}) "
-                "no está registrado. Elígelo de la lista"
-                + (" o créalo en Administración › Proveedores." if es_admin else " o pide al administrador que lo cree.")
+                "no está registrado. Elígelo de la lista o regístralo "
+                "leyendo la foto de la boleta."
             )
 
         col_fecha, col_area = st.columns([1, 2], gap="medium")
@@ -258,12 +457,13 @@ def _paso_revision(
         )
         if "fac_tabla" not in st.session_state:
             st.session_state["fac_tabla"] = _tabla_inicial(lectura, productos, etiquetas)
+        _asociar_producto_nuevo(etiquetas)
         tabla = st.data_editor(
             st.session_state["fac_tabla"],
             num_rows="dynamic",
             width="stretch",
             hide_index=True,
-            key="fac_editor",
+            key=f"fac_editor_{st.session_state.get('fac_version_tabla', 0)}",
             column_config={
                 COL_TEXTO: st.column_config.TextColumn(COL_TEXTO, width="medium"),
                 COL_PRODUCTO: st.column_config.SelectboxColumn(
@@ -273,6 +473,14 @@ def _paso_revision(
                 COL_COSTO: st.column_config.NumberColumn(COL_COSTO, min_value=0.0, step=10.0, format="$ %.0f", required=True),
             },
         )
+
+        if leida_con_ia:
+            _alta_producto(tabla, user)
+        else:
+            st.caption(
+                "Para registrar productos o proveedores nuevos, descarta este "
+                "ingreso y lee la foto de la boleta."
+            )
 
         lineas = []
         suma = 0.0
@@ -375,9 +583,6 @@ def render_factura(
     confirmacion = st.session_state.pop("fac_confirmacion", None)
     if confirmacion:
         st.success(confirmacion)
-    if not productos:
-        mostrar_vacio("No hay productos activos. Crea productos en Administración antes de ingresar facturas.")
-        return
     if es_admin and not areas:
         mostrar_vacio("No hay áreas activas para ingresar productos. Contacta al administrador.")
         return

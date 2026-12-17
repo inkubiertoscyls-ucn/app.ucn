@@ -15,6 +15,7 @@ import streamlit as st
 
 from core.eventos import (
     TIPOS_EVENTO,
+    advertencia_fecha_evento,
     clave_artista,
     nombres_canonicos_artista,
     tipos_evento_texto,
@@ -506,6 +507,7 @@ def _formulario_evento(
             f"registros con el mismo nombre: {nombres}. No se bloqueó el guardado.",
         )
     else:
+        # El aviso de fecha incoherente lo muestra el listado tras recargar.
         flash("success", f"El evento «{nombre.strip()}» {accion}.")
     st.rerun()
 
@@ -534,7 +536,9 @@ def _panel_estado(
 ) -> None:
     st.caption(
         "Desactivar un evento no borra su nombre ni su historial. Las ventas y "
-        "movimientos que ya lo referencian conservan la etiqueta histórica."
+        "movimientos que ya lo referencian conservan la etiqueta histórica, "
+        "pero el evento deja de contar en Rentabilidad. No desactives eventos "
+        "reales solo porque ya pasaron."
     )
     seleccionado = st.selectbox(
         "Evento",
@@ -694,7 +698,7 @@ def render_eventos() -> None:
                        "Editar evento", "Selecciona un evento y actualiza sus datos."),
                 Accion("estado", "Activar / desactivar", ":material/toggle_on:",
                        "Activar o desactivar evento",
-                       "Un evento inactivo conserva su nombre en el historial de ventas."),
+                       "Un evento inactivo conserva su historial, pero no cuenta en Rentabilidad."),
             ]
         abierta = barra_acciones(
             "eve", acciones, por_defecto=None if eventos else "registrar"
@@ -710,6 +714,18 @@ def render_eventos() -> None:
 
         if eventos:
             _metricas(eventos)
+            avisos = [
+                aviso
+                for fila in eventos
+                if fila.get("activo")
+                and (
+                    aviso := advertencia_fecha_evento(
+                        fila.get("nombre_evento"), _fecha(fila)
+                    )
+                )
+            ]
+            if avisos:
+                st.warning("\n".join(f"- {aviso}" for aviso in avisos))
 
             col_buscar, col_tipo, col_estado = st.columns(
                 [2.2, 1.3, 1.2], gap="medium"

@@ -79,6 +79,18 @@ def validar_rut(rut: str) -> bool:
         return False
 
 
+def es_rut_empresa(rut: str) -> bool:
+    """True si el RUT está en el rango de personas jurídicas (50 a 99 millones).
+
+    Los números desde 100 millones son provisorios de personas naturales.
+    """
+    try:
+        cuerpo = int(normalizar_rut(rut)[:-1])
+    except InvalidRUTError:
+        return False
+    return 50_000_000 <= cuerpo < 100_000_000
+
+
 def formatear_rut(rut: str) -> str:
     """
     Format RUT as XX.XXX.XXX-X

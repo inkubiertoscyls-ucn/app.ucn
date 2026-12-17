@@ -151,8 +151,8 @@ def registrar_factura(
     proveedor = next((p for p in proveedores if rut_valido(p.get("rut_proveedor")) == rut), None)
     if proveedor is None:
         raise ErrorDatos(
-            f"El proveedor {formatear_rut(rut)} no está registrado. Créalo en "
-            "Administración › Proveedores y vuelve a intentar.",
+            f"El proveedor {formatear_rut(rut)} no está registrado. "
+            "Regístralo leyendo la foto de la boleta o factura.",
             tipo=VALIDACION,
         )
     rut_db = str(proveedor["rut_proveedor"])

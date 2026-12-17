@@ -288,6 +288,7 @@ class TestDataProductos:
 
         registrar_producto(
             {"nombre_producto": "Tomate", "unidad_medida": "KG"},
+            lectura={"numero_factura": "1"},
             usuario=ADMIN,
         )
 
@@ -372,35 +373,36 @@ class TestInterfazProductos:
         assert not app.exception
         etiquetas = [boton.label for boton in app.button]
         for accion in (
-            "Registrar producto",
-            "Importar desde Excel",
+            "Fotografiar boleta",
             "Editar producto",
             "Activar / desactivar",
         ):
             assert accion in etiquetas
+        assert "Registrar producto" not in etiquetas
+        assert "Importar desde Excel" not in etiquetas
         # Los formularios se abren desde la barra de acciones superior.
         assert not any(
             campo.label == "Nombre del producto" for campo in app.text_input
         )
-        app.button(key="prod_btn_registrar").click().run()
+        app.button(key="prod_btn_editar").click().run()
 
         assert not app.exception
         contenido = "\n".join(str(item.value) for item in app.markdown)
         assert "Tomate" in contenido
         assert "Harina" in contenido
         assert "ink-metrics--4" in contenido
-        assert "Registrar producto" in contenido
         assert any(
             campo.label == "Nombre del producto" for campo in app.text_input
         )
 
-    def test_catalogo_vacio_permite_crear_el_primero(self, monkeypatch):
+    def test_catalogo_vacio_deriva_a_la_foto(self, monkeypatch):
         app = _app_productos(monkeypatch, [], ADMIN)
 
         assert not app.exception
         contenido = "\n".join(str(item.value) for item in app.markdown)
         assert "Aún no hay productos registrados" in contenido
-        assert any(
+        assert any("foto" in str(info.value) for info in app.info)
+        assert not any(
             campo.label == "Nombre del producto" for campo in app.text_input
         )
 

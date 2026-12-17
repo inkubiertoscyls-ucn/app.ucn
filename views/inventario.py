@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 import streamlit as st
 
 from core.exceptions import AuthorizationError
+from core.stock import sin_minimo, supera_maximo
 from data.errors import ErrorDatos
 from core.tiempo import ahora_chile
 from data.inventario import REFRESCO_SEGUNDOS, filtrar_inventario, inventario_visible
@@ -21,6 +22,9 @@ from ui.layout import page_header, status_badge
 
 ADMINISTRADOR = "Administrador"
 ESTADOS = ["Todos", "Disponible", "Bajo", "Crítico", "Sin stock"]
+SOBRE_MAXIMO = "Sobre el máximo"
+SIN_MINIMO = "Sin mínimo definido"
+REVISIONES = ["Todas", SOBRE_MAXIMO, SIN_MINIMO]
 CLASES_FILA = {"Bajo": "bajo", "Crítico": "critico", "Sin stock": "sin-stock"}
 
 
@@ -40,6 +44,16 @@ def _ajuste(valor: Optional[float]) -> str:
     return "0"
 
 
+def _avisos(fila: Dict[str, Any]) -> List[str]:
+    """Avisos de configuración, independientes del estado de stock."""
+    avisos = []
+    if supera_maximo(fila.get("stock_actual"), fila.get("stock_maximo")):
+        avisos.append(SOBRE_MAXIMO)
+    if sin_minimo(fila.get("stock_minimo")):
+        avisos.append(SIN_MINIMO)
+    return avisos
+
+
 def _tabla_inventario(filas: List[Dict[str, Any]]) -> str:
     cuerpo = []
     for fila in filas:
@@ -57,7 +71,9 @@ def _tabla_inventario(filas: List[Dict[str, Any]]) -> str:
             f'<td class="is-num">{escape(_ajuste(fila.get("ajustes")))}</td>'
             f'<td class="is-num">{escape(_cantidad(fila.get("stock_minimo")))}</td>'
             f'<td class="is-num">{escape(_cantidad(fila.get("stock_maximo")))}</td>'
-            f"<td>{status_badge(fila.get('estado'))}</td>"
+            f"<td>{status_badge(fila.get('estado'))}"
+            + "".join(f" {status_badge(aviso, 'amber')}" for aviso in _avisos(fila))
+            + "</td>"
             "</tr>"
         )
 
@@ -137,8 +153,8 @@ def _contenido_inventario(user: Dict[str, Any], es_admin: bool, area: str) -> No
             )
         return
 
-    col_buscar, col_categoria, col_estado = st.columns(
-        [2.2, 1.2, 1.2], gap="medium"
+    col_buscar, col_categoria, col_estado, col_revision = st.columns(
+        [2.2, 1.2, 1.2, 1.2], gap="medium"
     )
     with col_buscar:
         texto = st.text_input(
@@ -154,6 +170,8 @@ def _contenido_inventario(user: Dict[str, Any], es_admin: bool, area: str) -> No
         )
     with col_estado:
         estado = st.selectbox("Estado", ESTADOS, key="inv_estado")
+    with col_revision:
+        revision = st.selectbox("Mínimos y máximos", REVISIONES, key="inv_revision")
 
     filtradas = filtrar_inventario(
         filas,
@@ -161,6 +179,8 @@ def _contenido_inventario(user: Dict[str, Any], es_admin: bool, area: str) -> No
         categoria=categoria,
         estado=estado,
     )
+    if revision != "Todas":
+        filtradas = [fila for fila in filtradas if revision in _avisos(fila)]
 
     detalle_stock = (
         "Stock global sumando todas las áreas."
@@ -183,7 +203,7 @@ def _contenido_inventario(user: Dict[str, Any], es_admin: bool, area: str) -> No
             "seleccionados. Prueba con otro término o restablece los filtros."
         )
         if st.button("Limpiar filtros", key="inv_limpiar", type="secondary"):
-            for clave in ("inv_buscar", "inv_categoria", "inv_estado"):
+            for clave in ("inv_buscar", "inv_categoria", "inv_estado", "inv_revision"):
                 st.session_state.pop(clave, None)
             st.rerun()
         return

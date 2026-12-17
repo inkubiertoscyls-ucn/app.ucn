@@ -9,8 +9,8 @@ from data.catalogos import listar_eventos
 from data.errors import ErrorDatos
 from data.permisos import ADMINISTRADOR
 from ui.feedback import mostrar_error, mostrar_vacio
-from ui.format import fmt_cantidad, fmt_clp
-from ui.graficos import etiqueta_dia, grafico_ingresos_jornada
+from ui.format import fmt_cantidad, fmt_clp, fmt_pct
+from ui.graficos import DIAS_CORTOS, grafico_ingresos_jornada
 from ui.layout import metric_grid, page_header, section_title
 
 # Nombres cortos para mostrar; las claves internas no cambian.
@@ -18,10 +18,22 @@ ETIQUETAS_TABLA = {
     "Ingresos ($ CLP)": "Ingresos",
     "Consumos ($ CLP)": "Consumos",
     "Mermas ($ CLP)": "Mermas",
-    "Costo operativo total ($ CLP)": "Costo total",
+    "Costo artista ($ CLP)": "Artista",
+    "Costo total ($ CLP)": "Costo total",
     "Ventas menos costos registrados ($ CLP)": "Ventas − costos",
-    "Diferencia frente al promedio sin evento ($ CLP)": "vs. promedio sin evento",
+    "Consumos sobre ingresos": "Consumos / ingresos",
+    "Diferencia frente al promedio sin evento ($ CLP)": "Ingresos vs. promedio sin evento",
 }
+
+
+def _costo_artistas(eventos):
+    """Suma el costo acordado con los artistas de una misma jornada."""
+    from decimal import Decimal
+
+    return sum(
+        (Decimal(str(evento.get("costo_artista") or 0)) for evento in eventos),
+        Decimal(0),
+    )
 
 
 def _clp(valor: Any) -> str:
@@ -168,7 +180,7 @@ def _texto_periodo(desde, hasta, todo, jornadas) -> str:
             return "todo el historial"
         desde, hasta = min(jornadas), max(jornadas)
     def _txt(fecha) -> str:
-        return f"{etiqueta_dia(fecha).split('/')[0]} {fecha.strftime('%d/%m/%Y')}"
+        return f"{DIAS_CORTOS[fecha.weekday()]} {fecha.strftime('%d/%m/%Y')}"
 
     return f"{_txt(desde)} – {_txt(hasta)}"
 
@@ -224,11 +236,13 @@ def render_rentabilidad() -> None:
         {"label": "Promedio por jornada registrada", "value": _clp(total / len(jornadas)) if jornadas else "—", "tone": "muted"},
     ])
     try:
-        eventos = listar_eventos(incluir_inactivos=True)
+        # Un evento inactivo (cancelado o de prueba) no suma su costo ni saca
+        # su jornada del promedio sin evento.
+        eventos = listar_eventos()
     except ErrorDatos as exc:
         mostrar_error(exc, prefijo="No se pudieron consultar los eventos.")
         eventos = []
-    section_title("Ingresos en jornadas con artistas", "Ventas y costos del día de cada evento")
+    section_title("Ingresos en jornadas con artistas", "Ventas, insumos y costo del artista en la jornada de cada evento activo")
     fechas_evento = set()
     grupos = {}
     for evento in eventos:
@@ -250,15 +264,18 @@ def render_rentabilidad() -> None:
         desglose = costos.get(fecha) if costos is not None else None
         consumo = desglose["Consumo"] if desglose is not None else None
         merma = desglose["Merma"] if desglose is not None else None
-        costo_total = consumo + merma if desglose is not None else None
+        costo_artista = _costo_artistas(grupo)
+        costo_total = consumo + merma + costo_artista if desglose is not None else None
         filas_evento.append({
             "Jornada": fecha.strftime("%d/%m/%Y"),
             "Artistas": " / ".join(str(e.get("nombre_artista") or "Sin nombre") for e in grupo),
             "Ingresos ($ CLP)": _clp(ingreso) if ingreso is not None else "Sin datos",
             "Consumos ($ CLP)": _clp(consumo) if consumo is not None else "Sin datos",
             "Mermas ($ CLP)": _clp(merma) if merma is not None else "Sin datos",
-            "Costo operativo total ($ CLP)": _clp(costo_total) if costo_total is not None else "Sin datos",
+            "Costo artista ($ CLP)": _clp(costo_artista),
+            "Costo total ($ CLP)": _clp(costo_total) if costo_total is not None else "Sin datos",
             "Ventas menos costos registrados ($ CLP)": _clp(ingreso - costo_total) if ingreso is not None and costo_total is not None else "Sin datos",
+            "Consumos sobre ingresos": fmt_pct(consumo / ingreso * 100, 1) if ingreso and consumo is not None else "Sin datos",
             "Diferencia frente al promedio sin evento ($ CLP)": _clp(ingreso - promedio) if ingreso is not None and promedio is not None else "Sin datos",
         })
     if filas_evento:
@@ -282,12 +299,19 @@ def render_rentabilidad() -> None:
                     "00:00 y 05:59 cuentan para la jornada anterior.",
                     "- **Consumos y mermas:** salidas y mermas de inventario con "
                     "fecha y hora real; se cuentan una sola vez.",
+                    "- **Artista:** costo acordado de los eventos activos de esa "
+                    "jornada. Los eventos inactivos no se consideran.",
+                    "- **Costo total:** consumos + mermas + artista.",
+                    "- **Consumos / ingresos:** si es muy bajo para lo vendido, "
+                    "revisa los costos unitarios de los productos o si faltan "
+                    "salidas por registrar.",
                     "- **Sin datos** significa que no hay registros ese día (no "
                     "es $0). Las jornadas sin reporte importado no aparecen en "
                     "el gráfico.",
-                    "- **Ventas − costos** y la **diferencia frente al promedio** "
-                    "no incluyen otros gastos: no son utilidad neta ni se "
-                    "atribuyen a un artista individual.",
+                    "- **Ventas − costos** no incluye otros gastos (sueldos, "
+                    "arriendo, servicios): no es utilidad neta.",
+                    "- **Ingresos vs. promedio sin evento** compara solo "
+                    "ingresos, sin descontar costos.",
                 ]
             )
         )

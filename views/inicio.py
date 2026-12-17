@@ -134,6 +134,7 @@ def _tabla_movimientos(
     mapa_productos: Dict[int, str],
     mapa_areas: Dict[int, str],
     mapa_tipos: Dict[int, Dict[str, Any]],
+    mapa_unidades: Optional[Dict[int, str]] = None,
 ) -> str:
     filas = []
     for movimiento in movimientos:
@@ -160,6 +161,9 @@ def _tabla_movimientos(
             cantidad_texto = f"−{fmt_cantidad(abs(cantidad))}"
         else:
             cantidad_texto = fmt_cantidad(cantidad)
+        unidad = (mapa_unidades or {}).get(id_producto, "")
+        if cantidad is not None and unidad:
+            cantidad_texto = f"{cantidad_texto} {unidad}"
 
         fecha = fmt_fecha_hora(movimiento.get("fecha_hora_registro"))
         rut_crudo = movimiento.get("rut_usuario")
@@ -327,7 +331,9 @@ def render_inicio() -> None:
             resumen = resumen_inventario(usuario=user)
             movimientos = ultimos_movimientos(8, usuario=user)
             if movimientos:
-                productos = listar_productos(solo_activos=True)
+                # Incluye inactivos: un movimiento reciente puede ser de un
+                # producto que se desactivó después.
+                productos = listar_productos(solo_activos=False)
                 areas = listar_areas()
                 tipos = listar_tipos_movimiento()
             else:
@@ -405,12 +411,18 @@ def render_inicio() -> None:
         mapa_productos, mapa_areas, mapa_tipos = _mapas_movimientos(
             productos, areas, tipos
         )
+        mapa_unidades = {
+            id_producto: str(producto.get("unidad_medida") or "").strip()
+            for producto in productos
+            if (id_producto := _id_int(producto.get("id_producto"))) is not None
+        }
         st.markdown(
             _tabla_movimientos(
                 movimientos,
                 mapa_productos,
                 mapa_areas,
                 mapa_tipos,
+                mapa_unidades,
             ),
             unsafe_allow_html=True,
         )

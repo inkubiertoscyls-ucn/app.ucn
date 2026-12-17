@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from data.cache import cache_datos, limpiar_cache
 from data.errors import como_error
-from data.permisos import exigir_admin
+from data.permisos import exigir_admin, exigir_lectura_documento, exigir_sesion
 from services.proveedores import ProveedoresService
 
 
@@ -42,10 +42,16 @@ def _ejecutar_escritura(accion) -> Dict:
 def registrar_proveedor(
     data: Dict[str, Any],
     *,
+    lectura: Optional[Dict[str, Any]],
     usuario: Optional[Dict[str, Any]] = None,
 ) -> Dict:
-    """Registra un proveedor. Solo administradores."""
-    exigir_admin(usuario)
+    """Registra un proveedor leído de una boleta o factura.
+
+    Lo puede hacer cualquier cuenta activa, pero exige la `lectura` del
+    documento. Editar y activar siguen siendo exclusivos de administradores.
+    """
+    exigir_sesion(usuario)
+    exigir_lectura_documento(lectura)
     return _ejecutar_escritura(
         lambda: ProveedoresService().registrar_proveedor(data)
     )

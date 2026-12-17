@@ -7,8 +7,10 @@ actualizar esta lista.
 """
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections import Counter
+from datetime import date
 from typing import Dict, Iterable, Optional
 
 TIPOS_EVENTO = (
@@ -80,3 +82,47 @@ def resolver_artista(
     if not limpio:
         return ""
     return nombres_canonicos_artista(existentes).get(clave_artista(limpio), limpio)
+
+
+# ── Coherencia entre nombre y fecha ─────────────────────────────────────────
+# (expresión sobre el nombre sin tildes, festividad, inicio y fin como
+# (mes, día)). Los rangos son amplios: una fiesta puede hacerse el fin de
+# semana anterior o posterior. Si inicio > fin, el rango cruza el año nuevo.
+_FESTIVIDADES = (
+    (r"\bhalloween\b", "Halloween", (10, 15), (11, 5)),
+    (r"\b(navidad|navidena|navideno|nochebuena)\b", "Navidad", (12, 1), (12, 31)),
+    (r"\b(ano nuevo|fin de ano)\b", "Año Nuevo", (12, 26), (1, 6)),
+    (r"\b(fiestas patrias|dieciochera|dieciochero)\b", "Fiestas Patrias", (9, 1), (9, 30)),
+    (r"\bsan valentin\b", "San Valentín", (2, 7), (2, 21)),
+)
+
+
+def advertencia_fecha_evento(nombre: object, fecha: object) -> Optional[str]:
+    """Aviso si el nombre menciona una festividad lejana a la fecha.
+
+    Solo advierte: no bloquea ni corrige, porque no se puede saber si lo
+    equivocado es el nombre o la fecha.
+    """
+    try:
+        dia = date.fromisoformat(str(fecha or "")[:10])
+    except ValueError:
+        return None
+    texto = clave_artista(nombre)
+    actual = (dia.month, dia.day)
+    menciona = None
+    for patron, festividad, inicio, fin in _FESTIVIDADES:
+        if not re.search(patron, texto):
+            continue
+        if inicio <= fin:
+            coincide = inicio <= actual <= fin
+        else:
+            coincide = actual >= inicio or actual <= fin
+        if coincide:
+            return None
+        menciona = menciona or festividad
+    if menciona is None:
+        return None
+    return (
+        f"«{limpiar_artista(nombre)}» menciona {menciona}, pero su fecha es "
+        f"{dia.strftime('%d/%m/%Y')}. Revisa el nombre o la fecha."
+    )

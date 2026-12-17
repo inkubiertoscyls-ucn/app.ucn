@@ -105,6 +105,72 @@ def _tabla_alertas(filas: List[Dict[str, Any]], con_recuperacion: bool = False) 
     )
 
 
+def _tabla_revision(filas: List[Dict[str, Any]]) -> str:
+    """Productos con su stock, mínimo y máximo, para revisar la configuración."""
+    cuerpo = []
+    for fila in filas:
+        unidad = str(fila.get("unidad") or "")
+        maximo = float(fila.get("stock_maximo") or 0)
+        stock = float(fila.get("stock_actual") or 0)
+        veces = f"{fmt_cantidad(stock / maximo)}×" if maximo > 0 else "—"
+        celdas = "".join(
+            f'<td class="is-num">{escape(texto)}</td>'
+            for texto in (
+                _con_unidad(stock, unidad),
+                _con_unidad(fila.get("stock_minimo") or 0, unidad),
+                _con_unidad(maximo, unidad) if maximo > 0 else "Sin máximo",
+                veces,
+            )
+        )
+        cuerpo.append(
+            '<tr><td><span class="ink-product-name">'
+            f'{escape(str(fila.get("nombre") or "Sin nombre"))}</span></td>'
+            f"<td>{escape(str(fila.get('categoria') or 'Sin categoría'))}</td>"
+            f"{celdas}</tr>"
+        )
+    return (
+        '<div class="ink-table-wrap"><table class="ink-table"><thead><tr>'
+        "<th>Producto</th><th>Categoría</th>"
+        "<th class='is-num'>Stock actual</th><th class='is-num'>Mínimo</th>"
+        "<th class='is-num'>Máximo</th><th class='is-num'>Stock / máximo</th>"
+        f'</tr></thead><tbody>{"".join(cuerpo)}</tbody></table></div>'
+    )
+
+
+def _veces_maximo(fila: Dict[str, Any]) -> float:
+    return float(fila.get("stock_actual") or 0) / float(fila["stock_maximo"])
+
+
+def _render_revision(resumen: Dict[str, Any]) -> None:
+    """Sobrestock y productos sin mínimo, con el stock total visible."""
+    sobre_maximo = sorted(
+        resumen.get("sobre_maximo") or [], key=_veces_maximo, reverse=True
+    )
+    sin_minimo = list(resumen.get("sin_minimo") or [])
+
+    if sobre_maximo:
+        st.warning(
+            f"{len(sobre_maximo)} de {resumen['total_productos']} producto(s) "
+            "superan su stock máximo."
+        )
+        with st.expander(f"Sobre el máximo ({len(sobre_maximo)})"):
+            st.caption(
+                "Si el stock es muchas veces el máximo, es probable que el "
+                "mínimo y el máximo estén en otra escala (por ejemplo kg o "
+                "botellas) que la unidad del producto (gr o ml). Se corrigen "
+                "en Productos. Se usa el stock total, sin el filtro de área."
+            )
+            st.markdown(_tabla_revision(sobre_maximo), unsafe_allow_html=True)
+    if sin_minimo:
+        st.warning(
+            f"{len(sin_minimo)} producto(s) tienen mínimo 0: solo avisarán "
+            "cuando ya no quede stock."
+        )
+        with st.expander(f"Sin mínimo definido ({len(sin_minimo)})"):
+            st.caption("Define su stock mínimo en Productos para recibir alertas.")
+            st.markdown(_tabla_revision(sin_minimo), unsafe_allow_html=True)
+
+
 def _ordenar(filas: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return sorted(
         filas,
@@ -237,6 +303,8 @@ def render_alertas() -> None:
             unsafe_allow_html=True,
         )
         st.markdown(_tabla_alertas(filas), unsafe_allow_html=True)
+
+    _render_revision(resumen)
 
     with st.expander(f"Recuperados hoy ({len(recuperados)})"):
         st.caption(

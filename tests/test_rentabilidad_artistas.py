@@ -302,7 +302,7 @@ def test_vista_muestra_ingresos_y_costos_por_jornada(monkeypatch):
     tabla = app.dataframe[-1].value
 
     assert len(tabla) == 1
-    assert tabla.iloc[0]["Jornada"] == "2026-10-10"
+    assert tabla.iloc[0]["Jornada"] == "10/10/2026"
     assert tabla.iloc[0]["Artistas"] == "Trío Azul"
     assert tabla.iloc[0]["Ingresos ($ CLP)"] == "$150.000"
     assert tabla.iloc[0]["Consumos ($ CLP)"] == "$50.000"

@@ -10,7 +10,7 @@ from core.tiempo import hoy_chile
 from datetime import date
 from typing import Any, Dict, List, Optional
 
-from core.stock import clasificar_stock
+from core.stock import clasificar_stock, sin_minimo, supera_maximo
 from data.catalogos import listar_areas, listar_tipos_movimiento
 from data.inventario import (
     historial,
@@ -228,6 +228,14 @@ def resumen_alertas(
         "recuperados": recuperados,
         "alertas": alertas,
         "alertas_por_area": _alertas_por_area(filas, snapshot, areas),
+        "sobre_maximo": [
+            fila
+            for fila in filas
+            if supera_maximo(fila.get("stock_actual"), fila.get("stock_maximo"))
+        ],
+        "sin_minimo": [
+            fila for fila in filas if sin_minimo(fila.get("stock_minimo"))
+        ],
         "areas": sorted(set(areas.values())),
         "conteos": {
             "sin_stock": len(sin_stock),

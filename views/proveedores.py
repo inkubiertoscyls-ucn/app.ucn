@@ -1,7 +1,8 @@
 """Administración del catálogo de proveedores de INKubiertos.
 
-Permite listar, buscar, filtrar, registrar, editar y activar/desactivar
-proveedores. El RUT es la clave primaria real y no se puede modificar después
+Permite listar, buscar, filtrar, editar y activar/desactivar proveedores. Los
+nuevos se registran solo desde la foto de una boleta o factura
+(`views/factura.py`). El RUT es la clave primaria real y no se puede modificar después
 del alta para no romper las referencias de inventario.
 """
 from __future__ import annotations
@@ -13,6 +14,7 @@ from typing import Any, Dict, List, Optional
 import streamlit as st
 
 from core.exceptions import AuthorizationError
+from core.proveedores import TIPOS_PROVEEDOR, telefono_normalizado
 from core.utils import formatear_rut
 from data.errors import ErrorDatos
 from data.permisos import ADMINISTRADOR
@@ -20,12 +22,11 @@ from data.proveedores import (
     cambiar_estado_proveedor,
     listar_proveedores_admin,
     modificar_proveedor,
-    registrar_proveedor,
 )
 from ui.acciones import Accion, barra_acciones, panel_accion
 from ui.feedback import boton_reintentar, cargando, mostrar_error, mostrar_vacio
 from ui.layout import metric_grid, page_header, status_badge
-from ui.state import flash, render_flash
+from ui.state import aviso_alta_por_foto, flash, render_flash
 
 TODOS = "Todos"
 SIN_TIPO = "Sin tipo"
@@ -160,90 +161,131 @@ def _tabla_proveedores(proveedores: List[Dict[str, Any]]) -> str:
     )
 
 
-def _formulario_proveedor(
-    proveedor: Optional[Dict[str, Any]],
-    usuario: Dict[str, Any],
+def _telefono_repetido(
+    contacto: str, proveedores: List[Dict[str, Any]], rut_actual: str
+) -> Optional[str]:
+    """Nombre de otro proveedor con el mismo teléfono, si existe."""
+    telefono = telefono_normalizado(contacto)
+    if not telefono:
+        return None
+    for fila in proveedores:
+        if str(fila.get("rut_proveedor") or "") == rut_actual:
+            continue
+        if telefono_normalizado(fila.get("contacto_proveedor")) == telefono:
+            return str(fila.get("nombre_proveedor") or "Sin nombre")
+    return None
+
+
+def campos_proveedor(
+    clave: str,
     *,
-    editar: bool,
+    rut: str = "",
+    nombre: str = "",
+    contacto: str = "",
+    tipo_actual: str = "",
+    editar: bool = False,
+) -> Dict[str, str]:
+    """Campos del proveedor; los usan la edición y el alta desde la foto."""
+    st.caption("Los campos con * son obligatorios.")
+    col_izquierda, col_derecha = st.columns(2, gap="large")
+    with col_izquierda:
+        rut = st.text_input(
+            "RUT del proveedor *",
+            placeholder="12.345.678-5",
+            value=rut,
+            max_chars=12,
+            key=f"{clave}_rut",
+            help=(
+                "El RUT no se puede modificar después del alta."
+                if editar
+                else "Obligatorio y único, con dígito verificador. "
+                "Puedes escribirlo con o sin puntos y guion."
+            ),
+            disabled=editar,
+        )
+        nombre = st.text_input(
+            "Nombre del proveedor *",
+            placeholder="Distribuidora Central Ltda.",
+            value=nombre,
+            max_chars=150,
+            key=f"{clave}_nombre",
+            help="Obligatorio, entre 2 y 150 caracteres.",
+        )
+    with col_derecha:
+        contacto = st.text_input(
+            "Contacto",
+            placeholder="+56 9 8765 4321 o ventas@empresa.cl",
+            value=contacto,
+            max_chars=150,
+            key=f"{clave}_contacto",
+            help=(
+                "Opcional. Nombre, teléfono o correo de contacto. Si es un "
+                "teléfono, debe tener 9 dígitos (+56 es opcional)."
+            ),
+        )
+        opciones_tipo = list(TIPOS_PROVEEDOR)
+        # Un tipo antiguo fuera de la lista se conserva hasta que lo cambien.
+        if tipo_actual and tipo_actual not in opciones_tipo:
+            opciones_tipo.insert(0, tipo_actual)
+        tipo = st.selectbox(
+            "Tipo de proveedor",
+            opciones_tipo,
+            index=opciones_tipo.index(tipo_actual) if tipo_actual else None,
+            placeholder="Selecciona un tipo",
+            key=f"{clave}_tipo",
+            help="Opcional. Si ninguno calza, elige «Otro».",
+        ) or ""
+    return {
+        "rut_proveedor": rut,
+        "nombre_proveedor": nombre,
+        "contacto_proveedor": contacto,
+        "tipo_proveedor": tipo,
+    }
+
+
+def aviso_telefono_repetido(
+    contacto: str, proveedores: List[Dict[str, Any]], rut_actual: str
+) -> str:
+    """Advertencia si otro proveedor usa el mismo teléfono, o texto vacío."""
+    repetido = _telefono_repetido(contacto, proveedores, rut_actual)
+    if not repetido:
+        return ""
+    return f"Su teléfono es el mismo de «{repetido}»: revisa que sea correcto."
+
+
+def _formulario_proveedor(
+    proveedor: Dict[str, Any],
+    proveedores: List[Dict[str, Any]],
+    usuario: Dict[str, Any],
 ) -> None:
-    identificador = str(proveedor.get("rut_proveedor")) if proveedor else "nuevo"
-    clave = f"prov_form_{'editar' if editar else 'nuevo'}_{identificador}"
+    """Formulario de edición de un proveedor existente."""
+    rut = str(proveedor["rut_proveedor"])
+    clave = f"prov_form_editar_{rut}"
 
-    with st.form(key=clave, clear_on_submit=not editar):
-        col_izquierda, col_derecha = st.columns(2, gap="large")
-        with col_izquierda:
-            rut = st.text_input(
-                "RUT del proveedor",
-                value=(
-                    formatear_rut(str(proveedor.get("rut_proveedor") or ""))
-                    if proveedor
-                    else ""
-                ),
-                max_chars=12,
-                key=f"{clave}_rut",
-                help=(
-                    "Obligatorio y único. Se guarda sin puntos ni guion."
-                    if not editar
-                    else "El RUT no se puede modificar después del alta."
-                ),
-                disabled=editar,
-            )
-            nombre = st.text_input(
-                "Nombre del proveedor",
-                value=str(proveedor.get("nombre_proveedor") or "") if proveedor else "",
-                max_chars=150,
-                key=f"{clave}_nombre",
-                help="Obligatorio, entre 2 y 150 caracteres.",
-            )
-        with col_derecha:
-            contacto = st.text_input(
-                "Contacto",
-                value=str(proveedor.get("contacto_proveedor") or "") if proveedor else "",
-                max_chars=150,
-                key=f"{clave}_contacto",
-                help="Opcional. Nombre, teléfono o correo de contacto.",
-            )
-            tipo = st.text_input(
-                "Tipo de proveedor",
-                value=str(proveedor.get("tipo_proveedor") or "") if proveedor else "",
-                max_chars=100,
-                key=f"{clave}_tipo",
-                help="Opcional. Ejemplos: Insumos, Bebidas, Verduras.",
-            )
-
-        if editar:
-            st.caption(
-                "El RUT identifica al proveedor en los movimientos de Inventario "
-                "y no se puede cambiar."
-            )
-
+    with st.form(key=clave):
+        datos = campos_proveedor(
+            clave,
+            rut=formatear_rut(rut),
+            nombre=str(proveedor.get("nombre_proveedor") or ""),
+            contacto=str(proveedor.get("contacto_proveedor") or ""),
+            tipo_actual=str(proveedor.get("tipo_proveedor") or "").strip(),
+            editar=True,
+        )
+        st.caption(
+            "El RUT identifica al proveedor en los movimientos de Inventario "
+            "y no se puede cambiar."
+        )
         enviado = st.form_submit_button(
-            "Guardar cambios" if editar else "Registrar proveedor",
-            type="primary",
-            width="stretch",
+            "Guardar cambios", type="primary", width="stretch"
         )
 
     if not enviado:
         return
 
-    datos = {
-        "nombre_proveedor": nombre,
-        "contacto_proveedor": contacto,
-        "tipo_proveedor": tipo,
-    }
-    if not editar:
-        datos["rut_proveedor"] = rut
-
+    datos.pop("rut_proveedor")
     try:
         with cargando("Guardando proveedor…"):
-            if editar and proveedor:
-                modificar_proveedor(
-                    str(proveedor["rut_proveedor"]), datos, usuario=usuario
-                )
-                mensaje = f"El proveedor «{nombre.strip()}» quedó actualizado."
-            else:
-                registrar_proveedor(datos, usuario=usuario)
-                mensaje = f"El proveedor «{nombre.strip()}» quedó registrado."
+            modificar_proveedor(rut, datos, usuario=usuario)
     except (ErrorDatos, AuthorizationError) as exc:
         mostrar_error(exc, prefijo="No se pudo guardar el proveedor.")
         return
@@ -251,7 +293,9 @@ def _formulario_proveedor(
         st.error("No se pudo guardar el proveedor. Intenta nuevamente.")
         return
 
-    flash("success", mensaje)
+    mensaje = f"El proveedor «{datos['nombre_proveedor'].strip()}» quedó actualizado."
+    aviso = aviso_telefono_repetido(datos["contacto_proveedor"], proveedores, rut)
+    flash("warning" if aviso else "success", f"{mensaje} {aviso}".strip())
     st.rerun()
 
 
@@ -270,7 +314,7 @@ def _panel_edicion(
     )
     if not seleccionado:
         return
-    _formulario_proveedor(seleccionado, usuario, editar=True)
+    _formulario_proveedor(seleccionado, proveedores, usuario)
 
 
 def _panel_estado(
@@ -351,29 +395,23 @@ def render_proveedores() -> None:
 
     proveedores = sorted(proveedores, key=_orden)
 
-    acciones = [
-        Accion("registrar", "Registrar proveedor", ":material/add_circle:",
-               "Registrar proveedor", "El RUT es la clave del proveedor y no se modifica después."),
-    ]
+    aviso_alta_por_foto("proveedores", "prov")
+
     if proveedores:
-        acciones += [
+        acciones = [
             Accion("editar", "Editar proveedor", ":material/edit:",
                    "Editar proveedor", "Selecciona un proveedor y actualiza sus datos."),
             Accion("estado", "Activar / desactivar", ":material/toggle_on:",
                    "Activar o desactivar proveedor",
                    "Desactivar conserva el historial de inventario."),
         ]
-    abierta = barra_acciones(
-        "prov", acciones, por_defecto=None if proveedores else "registrar"
-    )
-    if abierta is not None:
-        with panel_accion("prov", abierta):
-            if abierta.clave == "registrar":
-                _formulario_proveedor(None, usuario, editar=False)
-            elif abierta.clave == "editar":
-                _panel_edicion(proveedores, usuario)
-            else:
-                _panel_estado(proveedores, usuario)
+        abierta = barra_acciones("prov", acciones)
+        if abierta is not None:
+            with panel_accion("prov", abierta):
+                if abierta.clave == "editar":
+                    _panel_edicion(proveedores, usuario)
+                else:
+                    _panel_estado(proveedores, usuario)
 
     if proveedores:
         _metricas(proveedores)
@@ -424,7 +462,6 @@ def render_proveedores() -> None:
                 st.rerun()
     else:
         mostrar_vacio(
-            "Aún no hay proveedores registrados. Crea el primero con «Registrar "
-            "proveedor»; aparecerá en los movimientos de Inventario cuando "
-            "registres una entrada real."
+            "Aún no hay proveedores registrados. Fotografía una boleta o "
+            "factura para registrar el primero."
         )

@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from core.exceptions import DuplicateError, NotFoundError, ValidationError
+from core.proveedores import TIPOS_PROVEEDOR, error_contacto
 from core.utils import normalizar_rut, validar_rut
 from repositories.proveedores import ProveedoresRepository
 
@@ -45,6 +46,7 @@ class ProveedoresService:
 
         datos = self._normalizar_datos(data, crear=True)
         self._validar_proveedor(datos)
+        self._validar_contacto_y_tipo(datos)
 
         if self.repo.existe_rut(datos["rut_proveedor"]):
             raise DuplicateError("Ya existe un proveedor con ese RUT")
@@ -74,6 +76,15 @@ class ProveedoresService:
             {
                 **combinado,
                 "rut_proveedor": str(actual.get("rut_proveedor") or ""),
+            }
+        )
+        # Solo se exige el formato nuevo a lo que cambia: un proveedor antiguo
+        # debe poder corregir su nombre sin tocar el resto.
+        self._validar_contacto_y_tipo(
+            {
+                campo: valor
+                for campo, valor in cambios.items()
+                if valor != str(actual.get(campo) or "").strip()
             }
         )
 
@@ -137,6 +148,18 @@ class ProveedoresService:
             return normalizar_rut(rut)
         except Exception as exc:
             raise ValidationError("El RUT del proveedor no es válido") from exc
+
+    @staticmethod
+    def _validar_contacto_y_tipo(datos: Dict) -> None:
+        tipo = datos.get("tipo_proveedor")
+        if tipo and tipo not in TIPOS_PROVEEDOR:
+            raise ValidationError(
+                "El tipo de proveedor no es válido. Usa una de las opciones: "
+                + ", ".join(TIPOS_PROVEEDOR)
+            )
+        problema = error_contacto(datos.get("contacto_proveedor"))
+        if problema:
+            raise ValidationError(problema)
 
     def _validar_proveedor(self, data: Dict) -> None:
         rut = str(data.get("rut_proveedor") or "").strip()

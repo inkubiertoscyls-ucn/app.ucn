@@ -6,7 +6,7 @@ from repositories.usuarios import UsuariosRepository
 from repositories.base import BaseRepository
 from core.areas import resolver_area_id
 from core.exceptions import ValidationError, NotFoundError, AuthorizationError, InvalidRUTError, AuthenticationError
-from core.utils import normalizar_rut, validar_rut
+from core.utils import es_rut_empresa, normalizar_rut, validar_rut
 from core.auth_password import hash_password, verify_password
 
 
@@ -34,6 +34,7 @@ class UsuariosService:
         datos = dict(data)
         self._validar_usuario(datos)
         rut_norm = normalizar_rut(datos["rut_usuario"])
+        self._exigir_rut_persona(rut_norm)
 
         # Password is required for new accounts
         if "password_hash" in datos and "password" not in datos:
@@ -194,6 +195,8 @@ class UsuariosService:
         rut_destino = normalizar_rut(nuevo_rut)
         if not validar_rut(rut_destino):
             raise InvalidRUTError("RUT inválido")
+        if rut_destino != rut_actual:
+            self._exigir_rut_persona(rut_destino)
         if rut_destino != rut_actual and self.consultar_usuario(rut_destino):
             raise ValidationError("Ese RUT ya pertenece a otra cuenta")
 
@@ -386,6 +389,14 @@ class UsuariosService:
         if not usuario:
             return False
         return usuario.get("activo", False) and usuario.get("rol") in ["Administrador", "Operario"]
+
+    @staticmethod
+    def _exigir_rut_persona(rut: str) -> None:
+        """Una cuenta identifica a una persona, no a una empresa."""
+        if es_rut_empresa(rut):
+            raise ValidationError(
+                "Ese RUT corresponde a una empresa. Usa el RUT de la persona"
+            )
 
     def _validar_usuario(self, data: Dict) -> None:
         """Validate user data."""

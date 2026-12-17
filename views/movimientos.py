@@ -33,6 +33,7 @@ from ui.format import (
 )
 from ui.layout import page_header, status_badge
 from views.importacion_inventario import render_importacion_inventario
+from ui.state import VISTA_FACTURA
 from views.factura import render_factura
 
 TONOS_TIPO = {
@@ -579,12 +580,11 @@ def _render_historial(
 
 
 VISTA_IMPORTAR = "Importar movimientos (Excel)"
-VISTA_FACTURA = "Ingresar factura"
 VISTA_REGISTRAR = "Registrar movimiento manual"
 VISTA_HISTORIAL = "Historial"
 VISTAS = {
     VISTA_IMPORTAR: ":material/upload_file: Importar desde Excel",
-    VISTA_FACTURA: ":material/receipt_long: Ingresar factura",
+    VISTA_FACTURA: ":material/photo_camera: Foto de boleta o factura",
     VISTA_REGISTRAR: ":material/edit_note: Registrar manual",
     VISTA_HISTORIAL: ":material/history: Historial",
 }

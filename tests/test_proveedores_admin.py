@@ -304,6 +304,7 @@ class TestDataProveedores:
 
         registrar_proveedor(
             {"rut_proveedor": "12345678-5", "nombre_proveedor": "Central"},
+            lectura={"numero_factura": "1"},
             usuario=ADMIN,
         )
 
@@ -405,31 +406,32 @@ class TestInterfazProveedores:
 
         assert not app.exception
         etiquetas = [boton.label for boton in app.button]
-        for accion in ("Registrar proveedor", "Editar proveedor", "Activar / desactivar"):
+        for accion in ("Fotografiar boleta", "Editar proveedor", "Activar / desactivar"):
             assert accion in etiquetas
+        assert "Registrar proveedor" not in etiquetas
         assert not any(
-            campo.label == "RUT del proveedor" for campo in app.text_input
+            campo.label == "RUT del proveedor *" for campo in app.text_input
         )
-        app.button(key="prov_btn_registrar").click().run()
+        app.button(key="prov_btn_editar").click().run()
 
         assert not app.exception
         contenido = "\n".join(str(item.value) for item in app.markdown)
         assert "Distribuidora Central" in contenido
         assert "Bebidas del Sur" in contenido
         assert "ink-metrics--4" in contenido
-        assert "Registrar proveedor" in contenido
         assert any(
-            campo.label == "RUT del proveedor" for campo in app.text_input
+            campo.label == "RUT del proveedor *" for campo in app.text_input
         )
 
-    def test_catalogo_vacio_permite_crear_el_primero(self, monkeypatch):
+    def test_catalogo_vacio_deriva_a_la_foto(self, monkeypatch):
         app = _app_proveedores(monkeypatch, [], ADMIN)
 
         assert not app.exception
         contenido = "\n".join(str(item.value) for item in app.markdown)
         assert "Aún no hay proveedores registrados" in contenido
-        assert any(
-            campo.label == "RUT del proveedor" for campo in app.text_input
+        assert any("foto" in str(info.value) for info in app.info)
+        assert not any(
+            campo.label == "RUT del proveedor *" for campo in app.text_input
         )
 
     def test_operario_no_accede_a_proveedores(self, monkeypatch):

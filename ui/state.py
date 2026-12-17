@@ -9,6 +9,9 @@ import streamlit as st
 
 logger = logging.getLogger(__name__)
 
+# Vista de Movimientos donde se fotografía la boleta o factura.
+VISTA_FACTURA = "Ingresar factura"
+
 DEFAULT_STATE = {
     "logged_in": False,
     "user": None,
@@ -163,3 +166,24 @@ def require_login() -> None:
     if not st.session_state.get("logged_in") or not current_user():
         st.session_state.auth_view = "login"
         st.stop()
+
+
+def aviso_alta_por_foto(que: str, clave: str) -> None:
+    """Explica dónde se registran los `que` nuevos y ofrece ir a esa pantalla."""
+    col_texto, col_boton = st.columns([3, 1], vertical_alignment="center")
+    with col_texto:
+        st.info(
+            f"Los {que} nuevos se registran solo con la foto de una boleta o "
+            "factura, en Movimientos."
+        )
+    with col_boton:
+        if st.button(
+            "Fotografiar boleta",
+            key=f"{clave}_ir_foto",
+            icon=":material/photo_camera:",
+            type="primary",
+            width="stretch",
+        ):
+            st.session_state["page"] = "movimientos"
+            st.session_state["mov_vista"] = VISTA_FACTURA
+            st.rerun()

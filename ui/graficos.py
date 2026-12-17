@@ -115,8 +115,8 @@ DIAS_CORTOS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 
 
 def etiqueta_dia(fecha) -> str:
-    """Etiqueta corta de una fecha: 'lun/27'."""
-    return f"{DIAS_CORTOS[fecha.weekday()]}/{fecha.day}"
+    """Etiqueta corta de una fecha con su mes: 'lun 27/10'."""
+    return f"{DIAS_CORTOS[fecha.weekday()]} {fecha.strftime('%d/%m')}"
 
 
 def grafico_ingresos_jornada(
@@ -125,10 +125,10 @@ def grafico_ingresos_jornada(
     color: str = RED,
     altura: int = 320,
 ) -> None:
-    """Barras de ingresos por jornada con eje de fechas 'lun/27'.
+    """Barras de ingresos por jornada con eje de fechas 'lun 27/10'.
 
     `montos` es {date: monto}. Cada jornada es una barra propia aunque dos
-    fechas compartan etiqueta (p. ej. dos "lun/27" de meses distintos).
+    fechas compartan etiqueta (p. ej. el mismo día de años distintos).
     """
     import altair as alt
 
@@ -146,7 +146,7 @@ def grafico_ingresos_jornada(
     )
     etiquetas = dict(zip(datos["clave"], datos["etiqueta"]))
     cantidad = len(datos)
-    rotar = cantidad > 14
+    rotar = cantidad > 10
 
     # labelExpr no puede leer el DataFrame: se traduce clave → etiqueta con
     # un diccionario literal de Vega.
