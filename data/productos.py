@@ -70,6 +70,14 @@ def _ejecutar_escritura(accion) -> Dict:
     return resultado
 
 
+def registrar_producto_admin(
+    data: Dict[str, Any], *, usuario: Optional[Dict[str, Any]] = None
+) -> Dict:
+    """Crea una ficha desde el alta manual o la importación Excel."""
+    exigir_admin(usuario)
+    return _ejecutar_escritura(lambda: ProductosService().registrar_producto(data))
+
+
 def registrar_producto(
     data: Dict[str, Any],
     *,

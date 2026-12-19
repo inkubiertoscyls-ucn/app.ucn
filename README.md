@@ -48,6 +48,7 @@ inkubiertos/
 | `SUPABASE_SERVICE_ROLE_KEY` | Clave secreta. La usa el servidor de Streamlit para conectarse; el navegador nunca la ve |
 | `SESSION_TIMEOUT_MINUTES` | Minutos de inactividad antes de cerrar la sesión (por defecto 60) |
 | `GEMINI_API_KEY` | Clave de Google Gemini para leer facturas desde una foto (opcional) |
+| `GEMINI_API_KEY_BACKUP` | Clave opcional. Se intenta una vez ante HTTP 429. En secretos de Streamlit se configura como `backup_api_key` bajo `[gemini]`. |
 | `GEMINI_MODEL` | Modelo de Gemini (opcional, por defecto `gemini-flash-latest`) |
 
 ## Facturas de compra

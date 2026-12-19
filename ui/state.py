@@ -168,13 +168,14 @@ def require_login() -> None:
         st.stop()
 
 
-def aviso_alta_por_foto(que: str, clave: str) -> None:
+def aviso_alta_por_foto(que: str, clave: str, *, solo_foto: bool = True) -> None:
     """Explica dónde se registran los `que` nuevos y ofrece ir a esa pantalla."""
     col_texto, col_boton = st.columns([3, 1], vertical_alignment="center")
     with col_texto:
         st.info(
             f"Los {que} nuevos se registran solo con la foto de una boleta o "
             "factura, en Movimientos."
+            if solo_foto else f"También puedes registrar {que} desde una foto de boleta o factura en Movimientos."
         )
     with col_boton:
         if st.button(

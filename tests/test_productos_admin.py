@@ -378,8 +378,8 @@ class TestInterfazProductos:
             "Activar / desactivar",
         ):
             assert accion in etiquetas
-        assert "Registrar producto" not in etiquetas
-        assert "Importar desde Excel" not in etiquetas
+        assert "Registrar producto" in etiquetas
+        assert "Importar desde Excel" in etiquetas
         # Los formularios se abren desde la barra de acciones superior.
         assert not any(
             campo.label == "Nombre del producto" for campo in app.text_input
@@ -395,16 +395,14 @@ class TestInterfazProductos:
             campo.label == "Nombre del producto" for campo in app.text_input
         )
 
-    def test_catalogo_vacio_deriva_a_la_foto(self, monkeypatch):
+    def test_catalogo_vacio_muestra_alta_manual_y_foto(self, monkeypatch):
         app = _app_productos(monkeypatch, [], ADMIN)
 
         assert not app.exception
         contenido = "\n".join(str(item.value) for item in app.markdown)
         assert "Aún no hay productos registrados" in contenido
         assert any("foto" in str(info.value) for info in app.info)
-        assert not any(
-            campo.label == "Nombre del producto" for campo in app.text_input
-        )
+        assert any(campo.label == "Nombre del producto" for campo in app.text_input)
 
     def test_operario_no_accede_a_productos(self, monkeypatch):
         def prohibido(usuario=None):
@@ -415,3 +413,40 @@ class TestInterfazProductos:
 
         assert not app.exception
         assert any("permisos" in str(error.value) for error in app.error)
+
+def test_importacion_excel_crea_solo_al_confirmar(monkeypatch):
+    from io import BytesIO
+    from types import SimpleNamespace
+    from openpyxl import load_workbook
+
+    libro = load_workbook(BytesIO(vista_productos._plantilla_productos([])))
+    libro["Productos"].append(["Producto Excel", "Categoría nueva", "Gr", 4, 250, 1500])
+    archivo = BytesIO()
+    libro.save(archivo)
+    cargado = SimpleNamespace(file_id="lote-prueba", getvalue=archivo.getvalue)
+    monkeypatch.setattr(vista_productos.st, "file_uploader", lambda *a, **k: cargado)
+    creados = []
+    monkeypatch.setattr(
+        vista_productos, "registrar_producto_admin", lambda datos, **_: creados.append(datos)
+    )
+    app = _app_productos(monkeypatch, [PRODUCTO], ADMIN)
+    app.button(key="prod_btn_importar").click().run()
+    assert not app.exception
+    assert app.button(key="prod_importar_guardar").disabled
+    assert not creados
+    app.checkbox(key="prod_importar_confirmar_lote-prueba").check().run()
+    app.button(key="prod_importar_guardar").click().run()
+    assert not app.exception
+    assert [(p["nombre_producto"], p["categoria"], p["unidad_medida"]) for p in creados] == [
+        ("Producto Excel", "Categoría nueva", "Gr")
+    ]
+
+
+def test_alta_directa_rechaza_operario(monkeypatch):
+    from data.productos import registrar_producto_admin
+
+    servicio = FakeProductosService()
+    monkeypatch.setattr("data.productos.ProductosService", lambda: servicio)
+    with pytest.raises(AuthorizationError):
+        registrar_producto_admin({"nombre_producto": "Prueba"}, usuario=OPERARIO)
+    assert servicio.registrados == []
