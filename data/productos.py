@@ -78,6 +78,13 @@ def registrar_producto_admin(
     return _ejecutar_escritura(lambda: ProductosService().registrar_producto(data))
 
 
+def importar_productos_admin(
+    registros: List[Dict[str, Any]], *, usuario: Optional[Dict[str, Any]] = None
+) -> List[Dict[str, Any]]:
+    exigir_admin(usuario)
+    return _ejecutar_escritura(lambda: ProductosService().importar_productos(registros))
+
+
 def registrar_producto(
     data: Dict[str, Any],
     *,

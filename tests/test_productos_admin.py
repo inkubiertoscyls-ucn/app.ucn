@@ -427,7 +427,7 @@ def test_importacion_excel_crea_solo_al_confirmar(monkeypatch):
     monkeypatch.setattr(vista_productos.st, "file_uploader", lambda *a, **k: cargado)
     creados = []
     monkeypatch.setattr(
-        vista_productos, "registrar_producto_admin", lambda datos, **_: creados.append(datos)
+        vista_productos, "importar_productos_admin", lambda lote, **_: creados.extend(lote) or lote
     )
     app = _app_productos(monkeypatch, [PRODUCTO], ADMIN)
     app.button(key="prod_btn_importar").click().run()

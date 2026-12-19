@@ -68,6 +68,19 @@ class ProductosService:
 
     def registrar_producto(self, data: Dict) -> Dict:
         """Register new product. Never writes inventory movements."""
+        return self.repo.create(self._preparar_alta(data))
+
+    def importar_productos(self, registros: List[Dict]) -> List[Dict]:
+        """Valida el lote completo antes de hacer un único INSERT."""
+        lote = [self._preparar_alta(data) for data in registros]
+        if not lote:
+            return []
+        nombres = [_clave_categoria(fila["nombre_producto"]) for fila in lote]
+        if len(set(nombres)) != len(nombres):
+            raise DuplicateError("Hay productos repetidos en el archivo")
+        return self.repo.crear_lote(lote)
+
+    def _preparar_alta(self, data: Dict) -> Dict:
         datos = self._normalizar_datos(data, crear=True)
         self._validar_producto(datos)
         datos["categoria"] = self._categoria_canonica(datos["categoria"])
@@ -75,7 +88,7 @@ class ProductosService:
         if self.repo.existe_nombre(datos["nombre_producto"]):
             raise DuplicateError("Ya existe un producto con ese nombre")
         datos.setdefault("activo", True)
-        return self.repo.create(datos)
+        return datos
 
     def modificar_producto(self, id_producto: int, data: Dict) -> Dict:
         """Modify product data without touching stock or movements."""

@@ -25,6 +25,7 @@ from data.productos import (
     cambiar_estado_producto,
     listar_productos_admin,
     modificar_producto,
+    importar_productos_admin,
     registrar_producto_admin,
 )
 from ui.acciones import Accion, barra_acciones, panel_accion
@@ -598,15 +599,12 @@ def _importar_productos_excel(usuario: Dict[str, Any], existentes: List[Dict[str
     st.dataframe(registros, use_container_width=True, hide_index=True)
     confirmar = st.checkbox("Confirmo que revisé los productos y quiero crearlos.", key=f"prod_importar_confirmar_{archivo.file_id}")
     if st.button("Confirmar importación de productos", type="primary", disabled=not confirmar, key="prod_importar_guardar"):
-        creados = 0
         try:
-            for datos in registros:
-                registrar_producto_admin(datos, usuario=usuario)
-                creados += 1
-        except Exception:
-            st.error(f"Se crearon {creados} productos antes de encontrar un error. Revisa el catálogo antes de reintentar; no se duplicarán productos existentes.")
+            creados = importar_productos_admin(registros, usuario=usuario)
+        except (ErrorDatos, AuthorizationError) as exc:
+            mostrar_error(exc, prefijo="No se pudo confirmar la importación. Revisa el catálogo antes de reintentar.")
             return
-        flash("success", f"Se importaron {creados} productos correctamente.")
+        flash("success", f"Se importaron {len(creados)} productos correctamente.")
         st.session_state["prod_importar_version"] += 1
         st.rerun()
 
