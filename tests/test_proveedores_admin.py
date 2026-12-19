@@ -406,9 +406,10 @@ class TestInterfazProveedores:
 
         assert not app.exception
         etiquetas = [boton.label for boton in app.button]
-        for accion in ("Fotografiar boleta", "Editar proveedor", "Activar / desactivar"):
+        for accion in (
+            "Fotografiar boleta", "Registrar proveedor", "Editar proveedor", "Activar / desactivar",
+        ):
             assert accion in etiquetas
-        assert "Registrar proveedor" not in etiquetas
         assert not any(
             campo.label == "RUT del proveedor *" for campo in app.text_input
         )
@@ -423,14 +424,14 @@ class TestInterfazProveedores:
             campo.label == "RUT del proveedor *" for campo in app.text_input
         )
 
-    def test_catalogo_vacio_deriva_a_la_foto(self, monkeypatch):
+    def test_catalogo_vacio_abre_el_alta_manual(self, monkeypatch):
         app = _app_proveedores(monkeypatch, [], ADMIN)
 
         assert not app.exception
         contenido = "\n".join(str(item.value) for item in app.markdown)
         assert "Aún no hay proveedores registrados" in contenido
         assert any("foto" in str(info.value) for info in app.info)
-        assert not any(
+        assert any(
             campo.label == "RUT del proveedor *" for campo in app.text_input
         )
 

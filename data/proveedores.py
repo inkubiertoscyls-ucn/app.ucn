@@ -39,6 +39,14 @@ def _ejecutar_escritura(accion) -> Dict:
     return resultado
 
 
+def registrar_proveedor_admin(
+    data: Dict[str, Any], *, usuario: Optional[Dict[str, Any]] = None
+) -> Dict:
+    """Registra manualmente un proveedor desde el catálogo."""
+    exigir_admin(usuario)
+    return _ejecutar_escritura(lambda: ProveedoresService().registrar_proveedor(data))
+
+
 def registrar_proveedor(
     data: Dict[str, Any],
     *,

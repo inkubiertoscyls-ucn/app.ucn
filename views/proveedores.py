@@ -1,9 +1,8 @@
 """Administración del catálogo de proveedores de INKubiertos.
 
-Permite listar, buscar, filtrar, editar y activar/desactivar proveedores. Los
-nuevos se registran solo desde la foto de una boleta o factura
-(`views/factura.py`). El RUT es la clave primaria real y no se puede modificar después
-del alta para no romper las referencias de inventario.
+Permite listar, buscar, filtrar, registrar, editar y activar/desactivar
+proveedores. El RUT es la clave primaria y se conserva después del alta
+para mantener las referencias de inventario.
 """
 from __future__ import annotations
 
@@ -22,6 +21,7 @@ from data.proveedores import (
     cambiar_estado_proveedor,
     listar_proveedores_admin,
     modificar_proveedor,
+    registrar_proveedor_admin,
 )
 from ui.acciones import Accion, barra_acciones, panel_accion
 from ui.feedback import boton_reintentar, cargando, mostrar_error, mostrar_vacio
@@ -185,7 +185,7 @@ def campos_proveedor(
     tipo_actual: str = "",
     editar: bool = False,
 ) -> Dict[str, str]:
-    """Campos del proveedor; los usan la edición y el alta desde la foto."""
+    """Campos del proveedor; compartidos entre el catálogo y el alta desde la foto."""
     st.caption("Los campos con * son obligatorios.")
     col_izquierda, col_derecha = st.columns(2, gap="large")
     with col_izquierda:
@@ -254,38 +254,46 @@ def aviso_telefono_repetido(
 
 
 def _formulario_proveedor(
-    proveedor: Dict[str, Any],
+    proveedor: Optional[Dict[str, Any]],
     proveedores: List[Dict[str, Any]],
     usuario: Dict[str, Any],
 ) -> None:
-    """Formulario de edición de un proveedor existente."""
-    rut = str(proveedor["rut_proveedor"])
-    clave = f"prov_form_editar_{rut}"
+    editar = proveedor is not None
+    proveedor = proveedor or {}
+    rut = str(proveedor.get("rut_proveedor") or "")
+    clave = f"prov_form_editar_{rut}" if editar else "prov_form_registrar"
 
-    with st.form(key=clave):
+    with st.form(key=clave, clear_on_submit=False):
         datos = campos_proveedor(
             clave,
-            rut=formatear_rut(rut),
+            rut=formatear_rut(rut) if editar else "",
             nombre=str(proveedor.get("nombre_proveedor") or ""),
             contacto=str(proveedor.get("contacto_proveedor") or ""),
             tipo_actual=str(proveedor.get("tipo_proveedor") or "").strip(),
-            editar=True,
+            editar=editar,
         )
-        st.caption(
-            "El RUT identifica al proveedor en los movimientos de Inventario "
-            "y no se puede cambiar."
-        )
+        if editar:
+            st.caption(
+                "El RUT identifica al proveedor en los movimientos de Inventario "
+                "y no se puede cambiar."
+            )
         enviado = st.form_submit_button(
-            "Guardar cambios", type="primary", width="stretch"
+            "Guardar cambios" if editar else "Registrar proveedor",
+            type="primary", width="stretch",
         )
 
     if not enviado:
         return
 
-    datos.pop("rut_proveedor")
     try:
         with cargando("Guardando proveedor…"):
-            modificar_proveedor(rut, datos, usuario=usuario)
+            if editar:
+                datos.pop("rut_proveedor")
+                modificar_proveedor(rut, datos, usuario=usuario)
+            else:
+                registrar_proveedor_admin(datos, usuario=usuario)
+                for campo in ("rut", "nombre", "contacto", "tipo"):
+                    st.session_state.pop(f"{clave}_{campo}", None)
     except (ErrorDatos, AuthorizationError) as exc:
         mostrar_error(exc, prefijo="No se pudo guardar el proveedor.")
         return
@@ -293,7 +301,8 @@ def _formulario_proveedor(
         st.error("No se pudo guardar el proveedor. Intenta nuevamente.")
         return
 
-    mensaje = f"El proveedor «{datos['nombre_proveedor'].strip()}» quedó actualizado."
+    estado = "actualizado" if editar else "registrado"
+    mensaje = f"El proveedor «{datos['nombre_proveedor'].strip()}» quedó {estado}."
     aviso = aviso_telefono_repetido(datos["contacto_proveedor"], proveedores, rut)
     flash("warning" if aviso else "success", f"{mensaje} {aviso}".strip())
     st.rerun()
@@ -397,21 +406,29 @@ def render_proveedores() -> None:
 
     aviso_alta_por_foto("proveedores", "prov")
 
+    acciones = [
+        Accion("registrar", "Registrar proveedor", ":material/add_circle:",
+               "Registrar proveedor", "El RUT identifica al proveedor en el historial."),
+    ]
     if proveedores:
-        acciones = [
+        acciones += [
             Accion("editar", "Editar proveedor", ":material/edit:",
                    "Editar proveedor", "Selecciona un proveedor y actualiza sus datos."),
             Accion("estado", "Activar / desactivar", ":material/toggle_on:",
                    "Activar o desactivar proveedor",
                    "Desactivar conserva el historial de inventario."),
         ]
-        abierta = barra_acciones("prov", acciones)
-        if abierta is not None:
-            with panel_accion("prov", abierta):
-                if abierta.clave == "editar":
-                    _panel_edicion(proveedores, usuario)
-                else:
-                    _panel_estado(proveedores, usuario)
+    abierta = barra_acciones(
+        "prov", acciones, por_defecto=None if proveedores else "registrar"
+    )
+    if abierta is not None:
+        with panel_accion("prov", abierta):
+            if abierta.clave == "registrar":
+                _formulario_proveedor(None, proveedores, usuario)
+            elif abierta.clave == "editar":
+                _panel_edicion(proveedores, usuario)
+            else:
+                _panel_estado(proveedores, usuario)
 
     if proveedores:
         _metricas(proveedores)
@@ -462,6 +479,5 @@ def render_proveedores() -> None:
                 st.rerun()
     else:
         mostrar_vacio(
-            "Aún no hay proveedores registrados. Fotografía una boleta o "
-            "factura para registrar el primero."
+            "Aún no hay proveedores registrados. Usa «Registrar proveedor» para crear el primero."
         )

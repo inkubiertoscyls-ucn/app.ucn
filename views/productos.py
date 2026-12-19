@@ -202,6 +202,66 @@ def _tabla_productos(productos: List[Dict[str, Any]]) -> str:
     )
 
 
+def campos_categoria_unidad(
+    catalogo: List[Dict[str, Any]],
+    clave: str,
+    *,
+    producto: Optional[Dict[str, Any]] = None,
+    obligatorios: bool = False,
+) -> tuple[str, str]:
+    producto = producto or {}
+    sufijo = " *" if obligatorios else ""
+    existentes = _categorias(catalogo)
+    anterior = str(producto.get("categoria") or "").strip()
+    opciones = existentes + ["+ Crear nueva categoría"]
+    valor_inicial = next(
+        (op for op in existentes if _normalizar(op) == _normalizar(anterior)),
+        "+ Crear nueva categoría" if anterior else None,
+    )
+    seleccion = st.selectbox(
+        f"Categoría{sufijo}",
+        opciones,
+        index=opciones.index(valor_inicial) if valor_inicial else None,
+        placeholder="Selecciona o crea una categoría",
+        key=f"{clave}_categoria_opcion",
+        help="Selecciona una existente para evitar categorías duplicadas.",
+    )
+    if seleccion == "+ Crear nueva categoría":
+        categoria = st.text_input(
+            "Nombre de nueva categoría",
+            value=anterior if valor_inicial == "+ Crear nueva categoría" else "",
+            max_chars=100,
+            key=f"{clave}_categoria_nueva",
+        )
+    else:
+        categoria = seleccion or ""
+    unidades = _unidades(catalogo)
+    unidad_anterior = str(producto.get("unidad_medida") or "").strip()
+    opciones_unidad = unidades + ["+ Crear nueva unidad"]
+    unidad_inicial = next(
+        (op for op in unidades if _normalizar(op) == _normalizar(unidad_anterior)),
+        "+ Crear nueva unidad" if unidad_anterior else None,
+    )
+    seleccion_unidad = st.selectbox(
+        f"Unidad de medida{sufijo}",
+        opciones_unidad,
+        index=opciones_unidad.index(unidad_inicial) if unidad_inicial else None,
+        placeholder="Selecciona o crea una unidad",
+        key=f"{clave}_unidad_opcion",
+        help="Selecciona una unidad existente o crea una nueva. No se convierten cantidades automáticamente.",
+    )
+    if seleccion_unidad == "+ Crear nueva unidad":
+        unidad = st.text_input(
+            "Nombre de nueva unidad",
+            value=unidad_anterior if unidad_inicial == "+ Crear nueva unidad" else "",
+            max_chars=50,
+            key=f"{clave}_unidad_nueva",
+        )
+    else:
+        unidad = seleccion_unidad or ""
+    return categoria, unidad
+
+
 def _formulario_producto(
     producto: Optional[Dict[str, Any]],
     usuario: Dict[str, Any],
@@ -221,54 +281,9 @@ def _formulario_producto(
                 key=f"{clave}_nombre",
                 help="Obligatorio, entre 2 y 150 caracteres.",
             )
-            existentes = _categorias(listar_productos_admin(usuario=usuario))
-            anterior = str(producto.get("categoria") or "").strip() if producto else ""
-            opciones = existentes + ["+ Crear nueva categoría"]
-            valor_inicial = next(
-                (op for op in existentes if _normalizar(op) == _normalizar(anterior)),
-                "+ Crear nueva categoría" if anterior else None,
+            categoria, unidad = campos_categoria_unidad(
+                listar_productos_admin(usuario=usuario), clave, producto=producto
             )
-            seleccion = st.selectbox(
-                "Categoría",
-                opciones,
-                index=opciones.index(valor_inicial) if valor_inicial else None,
-                placeholder="Selecciona o crea una categoría",
-                key=f"{clave}_categoria_opcion",
-                help="Selecciona una existente para evitar categorías duplicadas.",
-            )
-            if seleccion == "+ Crear nueva categoría":
-                categoria = st.text_input(
-                    "Nombre de nueva categoría",
-                    value=anterior if valor_inicial == "+ Crear nueva categoría" else "",
-                    max_chars=100,
-                    key=f"{clave}_categoria_nueva",
-                )
-            else:
-                categoria = seleccion or ""
-            unidades = _unidades(listar_productos_admin(usuario=usuario))
-            unidad_anterior = str(producto.get("unidad_medida") or "").strip() if producto else ""
-            opciones_unidad = unidades + ["+ Crear nueva unidad"]
-            unidad_inicial = next(
-                (op for op in unidades if _normalizar(op) == _normalizar(unidad_anterior)),
-                "+ Crear nueva unidad" if unidad_anterior else None,
-            )
-            seleccion_unidad = st.selectbox(
-                "Unidad de medida",
-                opciones_unidad,
-                index=opciones_unidad.index(unidad_inicial) if unidad_inicial else None,
-                placeholder="Selecciona o crea una unidad",
-                key=f"{clave}_unidad_opcion",
-                help="Selecciona una unidad existente o crea una nueva. No se convierten cantidades automáticamente.",
-            )
-            if seleccion_unidad == "+ Crear nueva unidad":
-                unidad = st.text_input(
-                    "Nombre de nueva unidad",
-                    value=unidad_anterior if unidad_inicial == "+ Crear nueva unidad" else "",
-                    max_chars=50,
-                    key=f"{clave}_unidad_nueva",
-                )
-            else:
-                unidad = seleccion_unidad or ""
         with col_derecha:
             costo = st.number_input(
                 "Costo base (CLP)",
