@@ -39,7 +39,7 @@ from services.lector_facturas import (
 from ui.camara import camara_documento
 from ui.feedback import mostrar_error, mostrar_vacio
 from ui.format import area_visible, fmt_clp
-from views.productos import _categorias, _unidades
+from views.productos import campos_categoria_unidad
 from views.proveedores import aviso_telefono_repetido, campos_proveedor
 
 NO_INGRESAR = "— No ingresar esta línea —"
@@ -258,7 +258,7 @@ def _alta_producto(tabla: pd.DataFrame, user: Dict[str, Any]) -> None:
         fila = tabla.loc[indice]
         clave = f"fac_prod_nuevo_{version}_{indice}"
         costo_linea = fila.get(COL_COSTO)
-        with st.form(key=f"{clave}_form"):
+        with st.container(border=True):
             st.caption("Los campos con * son obligatorios.")
             col_izquierda, col_derecha = st.columns(2, gap="large")
             with col_izquierda:
@@ -268,21 +268,8 @@ def _alta_producto(tabla: pd.DataFrame, user: Dict[str, Any]) -> None:
                     max_chars=150,
                     key=f"{clave}_nombre",
                 )
-                categoria = st.selectbox(
-                    "Categoría *",
-                    _categorias(catalogo),
-                    index=None,
-                    accept_new_options=True,
-                    placeholder="Elige o escribe una categoría",
-                    key=f"{clave}_categoria",
-                )
-                unidad = st.selectbox(
-                    "Unidad de medida *",
-                    _unidades(catalogo),
-                    index=None,
-                    accept_new_options=True,
-                    placeholder="Elige o escribe una unidad",
-                    key=f"{clave}_unidad",
+                categoria, unidad = campos_categoria_unidad(
+                    catalogo, clave, obligatorios=True
                 )
             with col_derecha:
                 costo = st.number_input(
@@ -305,8 +292,8 @@ def _alta_producto(tabla: pd.DataFrame, user: Dict[str, Any]) -> None:
                 "unidad que elijas. Si es ml o gr, convierte también la cantidad y "
                 "el costo de la línea: 2 botellas de 750 ml son 1.500 ml."
             )
-            enviado = st.form_submit_button(
-                "Registrar producto", type="primary", width="stretch"
+            enviado = st.button(
+                "Registrar producto", key=f"{clave}_registrar", type="primary", width="stretch"
             )
     if not enviado:
         return
