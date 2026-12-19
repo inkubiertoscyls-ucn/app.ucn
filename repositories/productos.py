@@ -9,6 +9,10 @@ class ProductosRepository(BaseRepository):
     def __init__(self):
         super().__init__("dim_producto")
     
+    def crear_lote(self, registros: List[Dict]) -> List[Dict]:
+        """Inserta las filas en una única transacción de PostgREST."""
+        return self.client.table(self.table_name).insert(registros).execute().data
+
     def get_activos(self) -> List[Dict]:
         """Get active products."""
         return self.get_all({"activo": True})

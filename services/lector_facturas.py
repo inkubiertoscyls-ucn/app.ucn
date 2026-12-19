@@ -92,6 +92,12 @@ def clave_gemini() -> str:
     return (os.getenv("GEMINI_API_KEY") or _secreto("gemini", "api_key")).strip()
 
 
+def clave_gemini_respaldo() -> str:
+    return (
+        os.getenv("GEMINI_API_KEY_BACKUP") or _secreto("gemini", "backup_api_key")
+    ).strip()
+
+
 def modelo_gemini() -> str:
     return (os.getenv("GEMINI_MODEL") or _secreto("gemini", "model") or MODELO_POR_DEFECTO).strip()
 
@@ -172,11 +178,15 @@ def leer_factura(
     propio = cliente is None
     http = cliente or httpx.Client(timeout=TIEMPO_ESPERA)
     try:
-        respuesta = http.post(
-            url,
-            headers={"x-goog-api-key": clave, "Content-Type": "application/json"},
-            json=_cuerpo(contenido, mime),
-        )
+        cuerpo = _cuerpo(contenido, mime)
+        headers = {"x-goog-api-key": clave, "Content-Type": "application/json"}
+        respuesta = http.post(url, headers=headers, json=cuerpo)
+        if respuesta.status_code == 429:
+            respaldo = clave_gemini_respaldo()
+            if respaldo and respaldo != clave:
+                respuesta = http.post(
+                    url, headers={**headers, "x-goog-api-key": respaldo}, json=cuerpo
+                )
     except httpx.TimeoutException as exc:
         raise LectorFacturaError("La IA tardó demasiado en responder. Intenta nuevamente.") from exc
     except httpx.HTTPError as exc:
