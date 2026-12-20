@@ -40,7 +40,9 @@ from ui.camara import camara_documento
 from ui.feedback import mostrar_error, mostrar_vacio
 from ui.format import area_visible, fmt_clp
 from views.productos import campos_categoria_unidad
-from views.proveedores import aviso_telefono_repetido, campos_proveedor
+from views.proveedores import (
+    aviso_telefono_repetido, campos_proveedor, falta_nombre_tipo, tipos_registrados,
+)
 
 NO_INGRESAR = "— No ingresar esta línea —"
 COL_TEXTO = "Texto en la factura"
@@ -188,7 +190,7 @@ def _alta_proveedor(
 ) -> None:
     """Registra el proveedor leído y lo deja elegido en la factura."""
     with st.expander("Registrar este proveedor", expanded=True, icon=":material/person_add:"):
-        with st.form(key="fac_form_proveedor"):
+        with st.container(border=True):
             datos = campos_proveedor(
                 "fac_prov_nuevo",
                 # El campo admite 12 caracteres: un RUT mal leído se recorta.
@@ -198,9 +200,12 @@ def _alta_proveedor(
                     else str(lectura.get("rut_proveedor_leido") or "")
                 )[:12],
                 nombre=str(lectura.get("razon_social") or "")[:150],
+                tipos_existentes=tipos_registrados(proveedores),
             )
-            enviado = st.form_submit_button(
-                "Registrar proveedor", type="primary", width="stretch"
+            enviado = st.button(
+                "Registrar proveedor", key="fac_prov_nuevo_guardar",
+                type="primary", width="stretch",
+                disabled=falta_nombre_tipo("fac_prov_nuevo", datos),
             )
     if not enviado:
         return
