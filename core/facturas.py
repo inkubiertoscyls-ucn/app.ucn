@@ -169,6 +169,26 @@ def normalizar_lectura(datos: Dict[str, Any]) -> Dict[str, Any]:
     iva = a_numero(datos.get("monto_iva"))
     total = a_numero(datos.get("monto_total"))
     advertencias.extend(revisar_totales(items, neto, iva, total, tipo))
+    subtotales = [item["total_linea"] for item in items]
+    factor = 1.0
+    if (
+        neto and iva and total is not None and subtotales
+        and all(valor is not None for valor in subtotales)
+        and _cuadra(sum(subtotales), neto)
+        and not _cuadra(sum(subtotales), total)
+        and _cuadra(neto * IVA, iva)
+        and _cuadra(neto + iva, total)
+        and "exenta" not in _clave(tipo)
+    ):
+        factor = (neto + iva) / neto
+    for item in items:
+        cantidad = item["cantidad"]
+        subtotal = item["total_linea"]
+        item["costo_unitario_pagado"] = (
+            subtotal * factor / cantidad if subtotal is not None and cantidad
+            else item["precio_unitario"]
+        )
+
 
     return {
         "numero_factura": folio,
@@ -203,10 +223,14 @@ def revisar_totales(
     suma = sum(float(x) for x in lineas if x is not None)
     exenta = "exenta" in _clave(tipo_documento)
 
-    if neto is not None and lineas and all(x is not None for x in lineas) and not _cuadra(suma, neto):
+    referencias = [importe for importe in (neto, total) if importe is not None]
+    if (
+        referencias and lineas and all(x is not None for x in lineas)
+        and not any(_cuadra(suma, importe) for importe in referencias)
+    ):
         avisos.append(
-            f"La suma de los productos (${suma:,.0f}) no coincide con el neto "
-            f"(${neto:,.0f}). Puede faltar una línea o haber un descuento."
+            f"La suma de los productos (${suma:,.0f}) no cuadra con los montos del "
+            "documento. Revisa si falta una línea o si hay descuentos o impuestos adicionales."
             .replace(",", ".")
         )
     if not exenta and neto is not None and iva is not None and not _cuadra(neto * IVA, iva):

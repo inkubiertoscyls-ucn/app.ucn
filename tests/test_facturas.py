@@ -79,6 +79,20 @@ class TestLectura:
         assert lectura["items"][1]["precio_unitario"] == 1000
         assert lectura["advertencias"] == []
 
+    def test_costos_pagados_desde_precios_netos(self):
+        lectura = normalizar_lectura(self._factura())
+        assert lectura["items"][0]["costo_unitario_pagado"] == 1190
+
+    def test_boleta_con_iva_incluido_no_vuelve_a_sumarlo(self):
+        datos = self._factura(
+            tipo_documento="Boleta", monto_neto=12605, monto_iva=2395, monto_total=15000,
+            items=[{"descripcion": "Jugo de piña", "cantidad": 6,
+                    "precio_unitario": 2500, "total_linea": 15000}],
+        )
+        lectura = normalizar_lectura(datos)
+        assert lectura["items"][0]["costo_unitario_pagado"] == 2500
+        assert lectura["advertencias"] == []
+
     def test_iva_que_no_cuadra(self):
         lectura = normalizar_lectura(self._factura(monto_iva=9000, monto_total=39000))
         assert any("IVA" in a for a in lectura["advertencias"])

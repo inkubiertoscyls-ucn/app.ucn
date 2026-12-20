@@ -48,7 +48,7 @@ NO_INGRESAR = "— No ingresar esta línea —"
 COL_TEXTO = "Texto en la factura"
 COL_PRODUCTO = "Producto del inventario"
 COL_CANTIDAD = "Cantidad"
-COL_COSTO = "Costo unitario neto"
+COL_COSTO = "Costo unitario pagado"
 
 LECTURA_VACIA: Dict[str, Any] = {
     "numero_factura": "",
@@ -100,7 +100,7 @@ def _tabla_inicial(lectura: Dict[str, Any], productos: List[Dict[str, Any]], eti
             COL_TEXTO: item.get("descripcion") or "",
             COL_PRODUCTO: por_id.get(id_sugerido, NO_INGRESAR),
             COL_CANTIDAD: int(round(cantidad)) if cantidad else 1,
-            COL_COSTO: float(item.get("precio_unitario") or 0.0),
+            COL_COSTO: float(item.get("costo_unitario_pagado") or 0.0),
         })
     if not filas:
         filas.append({COL_TEXTO: "", COL_PRODUCTO: NO_INGRESAR, COL_CANTIDAD: 1, COL_COSTO: 0.0})
@@ -444,8 +444,8 @@ def _paso_revision(
         # ── Productos ──────────────────────────────────────────────────────
         st.markdown("**Productos de la factura**")
         st.caption(
-            "Asocia cada línea a un producto del inventario. El costo unitario es el valor "
-            "neto (sin IVA). Las líneas marcadas «No ingresar» no suman stock."
+            "Asocia cada línea a un producto del inventario. Ingresa el costo unitario "
+            "pagado, con IVA si corresponde. Las líneas «No ingresar» no suman stock."
         )
         if "fac_tabla" not in st.session_state:
             st.session_state["fac_tabla"] = _tabla_inicial(lectura, productos, etiquetas)
@@ -462,7 +462,7 @@ def _paso_revision(
                     COL_PRODUCTO, options=[NO_INGRESAR] + list(etiquetas), required=True, width="large",
                 ),
                 COL_CANTIDAD: st.column_config.NumberColumn(COL_CANTIDAD, min_value=1, step=1, format="%d", required=True),
-                COL_COSTO: st.column_config.NumberColumn(COL_COSTO, min_value=0.0, step=10.0, format="$ %.0f", required=True),
+                COL_COSTO: st.column_config.NumberColumn(COL_COSTO, min_value=0.0, step=0.01, format="$ %.2f", required=True),
             },
         )
 
@@ -493,7 +493,7 @@ def _paso_revision(
         col_neto, col_iva, col_total = st.columns(3, gap="medium")
         with col_neto:
             neto = st.number_input("Monto neto (CLP)", min_value=0.0, step=100.0, format="%.0f",
-                                   value=float(lectura.get("monto_neto") or round(suma)), key="fac_neto")
+                                   value=float(lectura.get("monto_neto") or 0.0), key="fac_neto")
         with col_iva:
             iva = st.number_input("IVA (CLP)", min_value=0.0, step=100.0, format="%.0f",
                                   value=float(lectura.get("monto_iva") or 0.0), key="fac_iva")
@@ -502,7 +502,7 @@ def _paso_revision(
                                     value=float(lectura.get("monto_total") or 0.0), key="fac_total")
         a_ingresar = sum(1 for l in lineas if l["id_producto"] is not None)
         st.caption(
-            f"Suma de las líneas: {fmt_clp(suma)} · Neto de la factura: {fmt_clp(neto)} · "
+            f"Suma de las líneas: {fmt_clp(suma)} · Total del documento: {fmt_clp(total)} · "
             f"{a_ingresar} producto(s) a ingresar al inventario"
         )
 
