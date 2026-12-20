@@ -261,12 +261,18 @@ def test_proveedor_antiguo_puede_corregir_solo_el_nombre():
     assert resultado["nombre_proveedor"] == "Ana Ltda."
 
 
-@pytest.mark.parametrize(
-    "cambio", [{"tipo_proveedor": "nestle"}, {"contacto_proveedor": "111111111"}]
-)
-def test_proveedor_rechaza_tipo_libre_y_telefono_de_relleno(cambio):
+def test_proveedor_guarda_tipo_personalizado():
+    resultado = _servicio_proveedor().modificar_proveedor(
+        "123456785", {"tipo_proveedor": "  Productos congelados  "}
+    )
+    assert resultado["tipo_proveedor"] == "Productos congelados"
+
+
+def test_proveedor_rechaza_telefono_de_relleno():
     with pytest.raises(ValidationError):
-        _servicio_proveedor().modificar_proveedor("123456785", cambio)
+        _servicio_proveedor().modificar_proveedor(
+            "123456785", {"contacto_proveedor": "111111111"}
+        )
 
 
 # ── Usuarios ────────────────────────────────────────────────────────────────

@@ -30,6 +30,7 @@ from ui.state import aviso_alta_por_foto, flash, render_flash
 
 TODOS = "Todos"
 SIN_TIPO = "Sin tipo"
+NUEVO_TIPO = "+ Crear nuevo tipo"
 ESTADOS = [TODOS, "Activos", "Inactivos"]
 
 
@@ -183,6 +184,7 @@ def campos_proveedor(
     nombre: str = "",
     contacto: str = "",
     tipo_actual: str = "",
+    tipos_existentes: Optional[List[str]] = None,
     editar: bool = False,
 ) -> Dict[str, str]:
     """Campos del proveedor; compartidos entre el catálogo y el alta desde la foto."""
@@ -223,24 +225,48 @@ def campos_proveedor(
                 "teléfono, debe tener 9 dígitos (+56 es opcional)."
             ),
         )
-        opciones_tipo = list(TIPOS_PROVEEDOR)
-        # Un tipo antiguo fuera de la lista se conserva hasta que lo cambien.
-        if tipo_actual and tipo_actual not in opciones_tipo:
-            opciones_tipo.insert(0, tipo_actual)
+        tipos = {_normalizar(tipo): tipo for tipo in TIPOS_PROVEEDOR}
+        for tipo_existente in tipos_existentes or []:
+            tipos.setdefault(_normalizar(tipo_existente), tipo_existente)
+        if tipo_actual:
+            tipos[_normalizar(tipo_actual)] = tipo_actual
+        opciones = list(tipos.values()) + [NUEVO_TIPO]
         tipo = st.selectbox(
             "Tipo de proveedor",
-            opciones_tipo,
-            index=opciones_tipo.index(tipo_actual) if tipo_actual else None,
-            placeholder="Selecciona un tipo",
+            opciones,
+            index=opciones.index(tipo_actual) if tipo_actual else None,
+            placeholder="Selecciona o crea un tipo",
             key=f"{clave}_tipo",
-            help="Opcional. Si ninguno calza, elige «Otro».",
+            help="Opcional. Puedes seleccionar «Otro» o crear un tipo de proveedor.",
         ) or ""
+        if tipo == NUEVO_TIPO:
+            nombre_tipo = st.text_input(
+                "Nombre del nuevo tipo",
+                max_chars=100,
+                key=f"{clave}_tipo_nuevo",
+            ).strip()
+            tipo = tipos.get(_normalizar(nombre_tipo), nombre_tipo)
     return {
         "rut_proveedor": rut,
         "nombre_proveedor": nombre,
         "contacto_proveedor": contacto,
         "tipo_proveedor": tipo,
     }
+
+
+def tipos_registrados(proveedores: List[Dict[str, Any]]) -> List[str]:
+    return sorted({
+        str(fila.get("tipo_proveedor") or "").strip()
+        for fila in proveedores
+        if str(fila.get("tipo_proveedor") or "").strip()
+    }, key=_normalizar)
+
+
+def falta_nombre_tipo(clave: str, datos: Dict[str, str]) -> bool:
+    return (
+        st.session_state.get(f"{clave}_tipo") == NUEVO_TIPO
+        and not datos["tipo_proveedor"]
+    )
 
 
 def aviso_telefono_repetido(
@@ -263,13 +289,14 @@ def _formulario_proveedor(
     rut = str(proveedor.get("rut_proveedor") or "")
     clave = f"prov_form_editar_{rut}" if editar else "prov_form_registrar"
 
-    with st.form(key=clave, clear_on_submit=False):
+    with st.container():
         datos = campos_proveedor(
             clave,
             rut=formatear_rut(rut) if editar else "",
             nombre=str(proveedor.get("nombre_proveedor") or ""),
             contacto=str(proveedor.get("contacto_proveedor") or ""),
             tipo_actual=str(proveedor.get("tipo_proveedor") or "").strip(),
+            tipos_existentes=tipos_registrados(proveedores),
             editar=editar,
         )
         if editar:
@@ -277,9 +304,11 @@ def _formulario_proveedor(
                 "El RUT identifica al proveedor en los movimientos de Inventario "
                 "y no se puede cambiar."
             )
-        enviado = st.form_submit_button(
+        enviado = st.button(
             "Guardar cambios" if editar else "Registrar proveedor",
+            key=f"{clave}_guardar",
             type="primary", width="stretch",
+            disabled=falta_nombre_tipo(clave, datos),
         )
 
     if not enviado:
@@ -292,7 +321,7 @@ def _formulario_proveedor(
                 modificar_proveedor(rut, datos, usuario=usuario)
             else:
                 registrar_proveedor_admin(datos, usuario=usuario)
-                for campo in ("rut", "nombre", "contacto", "tipo"):
+                for campo in ("rut", "nombre", "contacto", "tipo", "tipo_nuevo"):
                     st.session_state.pop(f"{clave}_{campo}", None)
     except (ErrorDatos, AuthorizationError) as exc:
         mostrar_error(exc, prefijo="No se pudo guardar el proveedor.")
