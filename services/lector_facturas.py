@@ -219,8 +219,8 @@ def _solicitar_lectura(
         logger.warning("Gemini respondió %s", respuesta.status_code)
         if respuesta.status_code == 503:
             raise LectorFacturaError(
-                "El servicio de Gemini está temporalmente indisponible. "
-                "Espera unos minutos o usa «Ingresar a mano»."
+                "Los servicios de Gemini están temporalmente caídos. "
+                "Espere unos minutos o usa «Ingresar a mano»"
             )
         raise LectorFacturaError(
             "El servicio de IA no pudo procesar el archivo. Prueba con otra foto o ingrésala a mano."

@@ -55,6 +55,10 @@ def test_error_del_respaldo_se_muestra_tras_dos_fallos(monkeypatch):
         return httpx.Response(429 if len(intentos) == 1 else 503)
 
     with httpx.Client(transport=httpx.MockTransport(responder)) as cliente:
-        with pytest.raises(lector.LectorFacturaError, match="El servicio de Gemini está temporalmente indisponible"):
+        with pytest.raises(lector.LectorFacturaError) as error:
             lector.leer_factura(b"imagen", "image/png", cliente=cliente)
+    assert str(error.value) == (
+        "Los servicios de Gemini están temporalmente caídos. "
+        "Espere unos minutos o usa «Ingresar a mano»"
+    )
     assert intentos == ["principal", "respaldo"]
