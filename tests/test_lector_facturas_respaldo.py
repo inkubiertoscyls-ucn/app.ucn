@@ -73,7 +73,7 @@ def test_error_del_respaldo_se_muestra_tras_dos_fallos(monkeypatch):
         with pytest.raises(lector.LectorFacturaError) as error:
             lector.leer_factura(b"imagen", "image/png", cliente=cliente)
     assert str(error.value) == (
-        "Los servicios de Gemini están temporalmente caídos. "
-        "Espere unos minutos o usa «Ingresar a mano»"
+        "Gemini no puede atender la solicitud en este momento. "
+        "Espere unos minutos o seleccione Ingresar a mano"
     )
     assert intentos == ["principal", "respaldo"]
