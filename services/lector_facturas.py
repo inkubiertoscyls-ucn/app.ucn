@@ -154,6 +154,49 @@ def _texto_respuesta(respuesta: Dict[str, Any]) -> str:
     return texto
 
 
+def _solicitar_lectura(
+    http: httpx.Client, url: str, cuerpo: Dict[str, Any], clave: str
+) -> Dict[str, Any]:
+    try:
+        respuesta = http.post(
+            url, headers={"x-goog-api-key": clave, "Content-Type": "application/json"},
+            json=cuerpo,
+        )
+    except httpx.TimeoutException as exc:
+        raise LectorFacturaError("La IA tardó demasiado en responder. Intenta nuevamente.") from exc
+    except httpx.HTTPError as exc:
+        logger.warning("Gemini sin conexión: %s", type(exc).__name__)
+        raise LectorFacturaError("No se pudo conectar con el servicio de IA. Revisa tu conexión.") from exc
+
+    if respuesta.status_code == 429:
+        raise LectorFacturaError(
+            "Se alcanzó el límite gratuito de lecturas de Gemini. Espera un minuto e intenta otra vez."
+        )
+    if respuesta.status_code in (401, 403):
+        raise LectorFacturaError("La clave de Gemini no es válida o no tiene permiso. Revisa GEMINI_API_KEY.")
+    if respuesta.status_code == 404:
+        raise LectorFacturaError("El modelo de Gemini configurado no existe. Revisa GEMINI_MODEL en el .env.")
+    if respuesta.status_code >= 400:
+        logger.warning("Gemini respondió %s", respuesta.status_code)
+        if respuesta.status_code == 503:
+            raise LectorFacturaError(
+                "El servicio de lectura está temporalmente indisponible. "
+                "Espera unos minutos o usa «Ingresar a mano»."
+            )
+        raise LectorFacturaError(
+            "El servicio de IA no pudo procesar el archivo. Prueba con otra foto o ingrésala a mano."
+        )
+
+    try:
+        texto = _texto_respuesta(respuesta.json())
+        datos = json.loads(texto)
+    except (ValueError, AttributeError, TypeError, IndexError) as exc:
+        raise LectorFacturaError("La respuesta de la IA vino incompleta. Intenta nuevamente.") from exc
+    if not isinstance(datos, dict):
+        raise LectorFacturaError("La respuesta de la IA no tiene el formato esperado.")
+    return datos
+
+
 def leer_factura(
     contenido: bytes,
     mime: str,
@@ -177,49 +220,16 @@ def leer_factura(
     url = URL_API.format(modelo=modelo_gemini())
     propio = cliente is None
     http = cliente or httpx.Client(timeout=TIEMPO_ESPERA)
+    cuerpo = _cuerpo(contenido, mime)
     try:
-        cuerpo = _cuerpo(contenido, mime)
-        headers = {"x-goog-api-key": clave, "Content-Type": "application/json"}
-        respuesta = http.post(url, headers=headers, json=cuerpo)
-        if respuesta.status_code == 429:
+        try:
+            return _solicitar_lectura(http, url, cuerpo, clave)
+        except LectorFacturaError:
             respaldo = clave_gemini_respaldo()
-            if respaldo and respaldo != clave:
-                respuesta = http.post(
-                    url, headers={**headers, "x-goog-api-key": respaldo}, json=cuerpo
-                )
-    except httpx.TimeoutException as exc:
-        raise LectorFacturaError("La IA tardó demasiado en responder. Intenta nuevamente.") from exc
-    except httpx.HTTPError as exc:
-        logger.warning("Gemini sin conexión: %s", type(exc).__name__)
-        raise LectorFacturaError("No se pudo conectar con el servicio de IA. Revisa tu conexión.") from exc
+            if not respaldo or respaldo == clave:
+                raise
+            logger.info("Reintentando lectura de Gemini con la clave de respaldo")
+            return _solicitar_lectura(http, url, cuerpo, respaldo)
     finally:
         if propio:
             http.close()
-
-    if respuesta.status_code == 429:
-        raise LectorFacturaError(
-            "Se alcanzó el límite gratuito de lecturas de Gemini. Espera un minuto e intenta otra vez."
-        )
-    if respuesta.status_code in (401, 403):
-        raise LectorFacturaError("La clave de Gemini no es válida o no tiene permiso. Revisa GEMINI_API_KEY.")
-    if respuesta.status_code == 404:
-        raise LectorFacturaError("El modelo de Gemini configurado no existe. Revisa GEMINI_MODEL en el .env.")
-    if respuesta.status_code >= 400:
-        logger.warning("Gemini respondió %s", respuesta.status_code)
-        if respuesta.status_code == 503:
-            raise LectorFacturaError(
-                "El servicio de lectura está temporalmente indisponible. "
-                "Espera unos minutos o usa «Ingresar a mano»."
-            )
-        raise LectorFacturaError(
-            "El servicio de IA no pudo procesar el archivo. Prueba con otra foto o ingrésala a mano."
-        )
-
-    texto = _texto_respuesta(respuesta.json())
-    try:
-        datos = json.loads(texto)
-    except json.JSONDecodeError as exc:
-        raise LectorFacturaError("La respuesta de la IA vino incompleta. Intenta nuevamente.") from exc
-    if not isinstance(datos, dict):
-        raise LectorFacturaError("La respuesta de la IA no tiene el formato esperado.")
-    return datos
