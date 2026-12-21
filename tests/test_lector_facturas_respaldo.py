@@ -10,21 +10,14 @@ def _respuesta_correcta():
     )
 
 
-@pytest.mark.parametrize("fallo", [400, 403, 429, 503, "timeout", "json"])
-def test_respaldo_ante_fallo_y_principal_en_siguiente_lectura(monkeypatch, fallo):
+def test_respaldo_tras_429_y_principal_en_siguiente_lectura(monkeypatch):
     monkeypatch.setattr(lector, "clave_gemini", lambda: "principal")
     monkeypatch.setattr(lector, "clave_gemini_respaldo", lambda: "respaldo")
     intentos = []
 
     def responder(request):
         intentos.append(request.headers["x-goog-api-key"])
-        if len(intentos) == 1:
-            if fallo == "timeout":
-                raise httpx.ReadTimeout("simulado", request=request)
-            if fallo == "json":
-                return httpx.Response(200, content=b"invalido")
-            return httpx.Response(fallo)
-        return _respuesta_correcta()
+        return httpx.Response(429) if len(intentos) == 1 else _respuesta_correcta()
 
     with httpx.Client(transport=httpx.MockTransport(responder)) as cliente:
         for _ in range(2):
@@ -32,6 +25,28 @@ def test_respaldo_ante_fallo_y_principal_en_siguiente_lectura(monkeypatch, fallo
                 "numero_factura": "124"
             }
     assert intentos == ["principal", "respaldo", "principal"]
+
+
+@pytest.mark.parametrize("fallo", [400, 401, 403, 404, 500, 503, "timeout", "conexion", "json"])
+def test_otros_fallos_no_usan_respaldo(monkeypatch, fallo):
+    monkeypatch.setattr(lector, "clave_gemini", lambda: "principal")
+    monkeypatch.setattr(lector, "clave_gemini_respaldo", lambda: "respaldo")
+    intentos = []
+
+    def responder(request):
+        intentos.append(request.headers["x-goog-api-key"])
+        if fallo == "timeout":
+            raise httpx.ReadTimeout("simulado", request=request)
+        if fallo == "conexion":
+            raise httpx.ConnectError("simulado", request=request)
+        if fallo == "json":
+            return httpx.Response(200, content=b"invalido")
+        return httpx.Response(fallo)
+
+    with httpx.Client(transport=httpx.MockTransport(responder)) as cliente:
+        with pytest.raises(lector.LectorFacturaError):
+            lector.leer_factura(b"imagen", "image/png", cliente=cliente)
+    assert intentos == ["principal"]
 
 
 def test_archivo_invalido_no_llama_a_gemini(monkeypatch):

@@ -83,6 +83,10 @@ class LectorFacturaError(Exception):
     """Error de lectura con un mensaje apto para mostrar al usuario."""
 
 
+class LimiteGeminiError(LectorFacturaError):
+    """Gemini rechazó la solicitud por un límite de uso."""
+
+
 def _secreto(seccion: str, campo: str) -> str:
     try:
         import streamlit as st
@@ -210,7 +214,7 @@ def _solicitar_lectura(
 
     if respuesta.status_code == 429:
         logger.warning("Gemini respondió 429")
-        raise LectorFacturaError(_aviso_limite(respuesta))
+        raise LimiteGeminiError(_aviso_limite(respuesta))
     if respuesta.status_code in (401, 403):
         raise LectorFacturaError("La clave de Gemini no es válida o no tiene permiso. Revisa GEMINI_API_KEY.")
     if respuesta.status_code == 404:
@@ -263,7 +267,7 @@ def leer_factura(
     try:
         try:
             return _solicitar_lectura(http, url, cuerpo, clave)
-        except LectorFacturaError:
+        except LimiteGeminiError:
             respaldo = clave_gemini_respaldo()
             if not respaldo or respaldo == clave:
                 raise
