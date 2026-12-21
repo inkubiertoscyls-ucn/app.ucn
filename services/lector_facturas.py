@@ -14,9 +14,13 @@ import base64
 import json
 import logging
 import os
+from datetime import datetime, time, timedelta
 from typing import Any, Dict, Optional
+from zoneinfo import ZoneInfo
 
 import httpx
+
+from core.tiempo import ZONA_CHILE, ahora_chile
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +158,42 @@ def _texto_respuesta(respuesta: Dict[str, Any]) -> str:
     return texto
 
 
+def _aviso_limite(respuesta: httpx.Response) -> str:
+    generico = "Se alcanzó un límite de uso de Gemini. Intenta más tarde o usa «Ingresar a mano»."
+    try:
+        cuerpo = respuesta.json()
+        detalles = cuerpo["error"]["details"]
+        cuotas = [
+            str(violacion.get("quotaId") or "").casefold()
+            for detalle in detalles
+            if str(detalle.get("@type") or "").endswith("google.rpc.QuotaFailure")
+            for violacion in detalle.get("violations", [])
+        ]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return generico
+
+    if any("perday" in cuota for cuota in cuotas):
+        pacifico = ZoneInfo("America/Los_Angeles")
+        manana_pacifico = ahora_chile().astimezone(pacifico).date() + timedelta(days=1)
+        reinicio = datetime.combine(manana_pacifico, time.min, pacifico).astimezone(ZONA_CHILE)
+        return (
+            "Se alcanzó el límite diario de Gemini. La cuota diaria se renueva "
+            f"el {reinicio:%d/%m/%Y} a las {reinicio:%H:%M} (hora de Chile continental). "
+            "Puedes usar «Ingresar a mano»."
+        )
+    if any("perminute" in cuota and "token" in cuota for cuota in cuotas):
+        return (
+            "Se alcanzó el límite de procesamiento por minuto de Gemini. "
+            "Espera un momento o usa «Ingresar a mano»."
+        )
+    if any("perminute" in cuota and "request" in cuota for cuota in cuotas):
+        return (
+            "Se alcanzó el límite de lecturas por minuto de Gemini. "
+            "Espera un momento o usa «Ingresar a mano»."
+        )
+    return generico
+
+
 def _solicitar_lectura(
     http: httpx.Client, url: str, cuerpo: Dict[str, Any], clave: str
 ) -> Dict[str, Any]:
@@ -169,9 +209,8 @@ def _solicitar_lectura(
         raise LectorFacturaError("No se pudo conectar con el servicio de IA. Revisa tu conexión.") from exc
 
     if respuesta.status_code == 429:
-        raise LectorFacturaError(
-            "Se alcanzó el límite gratuito de lecturas de Gemini. Espera un minuto e intenta otra vez."
-        )
+        logger.warning("Gemini respondió 429")
+        raise LectorFacturaError(_aviso_limite(respuesta))
     if respuesta.status_code in (401, 403):
         raise LectorFacturaError("La clave de Gemini no es válida o no tiene permiso. Revisa GEMINI_API_KEY.")
     if respuesta.status_code == 404:
