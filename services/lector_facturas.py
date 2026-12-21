@@ -206,6 +206,11 @@ def leer_factura(
         raise LectorFacturaError("El modelo de Gemini configurado no existe. Revisa GEMINI_MODEL en el .env.")
     if respuesta.status_code >= 400:
         logger.warning("Gemini respondió %s", respuesta.status_code)
+        if respuesta.status_code == 503:
+            raise LectorFacturaError(
+                "El servicio de lectura está temporalmente indisponible. "
+                "Espera unos minutos o usa «Ingresar a mano»."
+            )
         raise LectorFacturaError(
             "El servicio de IA no pudo procesar el archivo. Prueba con otra foto o ingrésala a mano."
         )
